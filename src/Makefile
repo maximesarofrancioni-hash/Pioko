@@ -25,9 +25,14 @@ MI_SRC   = marbles/random/t_generator.cc marbles/random/x_y_generator.cc marbles
 	   beads/dsp/delay_controller.cc beads/dsp/mu_law.cc beads/dsp/trigger_generator.cc beads/resources.cc \
 	   stmlib/dsp/units.cc stmlib/dsp/atan.cc stmlib/utils/random.cc
 
+# the display: the page's screens (web/screen/fl_ui.c on open-mpk4's gfx.c), fed by screens.cpp, sent by the kernel
+MPK4     := ../third_party/open-mpk4
+UI_C     = ../web/screen/fl_ui.c $(MPK4)/gfx.c $(MPK4)/ui/ui_boot.c mini_printf.c
+UI_OBJS  = build/ui/screens.o $(addprefix build/ui/,$(notdir $(UI_C:.c=.o)))
+
 # objects under build/, mirroring their sources (eurorack has several resources.cc); defined before Rules.mk,
 # whose link rule expands OBJS when it is included
-ENGINE_OBJS = $(CORE_SRC:%.cpp=build/core/%.o) $(OSC_SRC:%.cpp=build/osc440/%.o) $(MI_SRC:%.cc=build/mi/%.o)
+ENGINE_OBJS = $(UI_OBJS) $(CORE_SRC:%.cpp=build/core/%.o) $(OSC_SRC:%.cpp=build/osc440/%.o) $(MI_SRC:%.cc=build/mi/%.o)
 
 # kernel.cpp only sees core/engine.h and core/scenes.h, plain C / C++ declarations
 EXTRAINCLUDE = -I ../core
@@ -46,6 +51,20 @@ ENGINE_FLAGS = $(ARCH) $(WARNINGS) -fsigned-char -g $(OPTIMIZE) \
 	-I $(LIBS_DIR)/sst-filters/include -I $(LIBS_DIR)/sst-basic-blocks/include -I $(LIBS_DIR)/simde \
 	-Wno-unused-parameter -Wno-unused-variable -Wno-unused-but-set-variable -Wno-psabi \
 	-Wno-deprecated-enum-float-conversion -Wno-volatile
+
+UI_CFLAGS = $(ARCH) -fsigned-char -g $(OPTIMIZE) -std=gnu11 -fno-stack-protector -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=0 \
+	-fno-math-errno -w -I $(MPK4) -I $(MPK4)/ui
+vpath %.c ../web/screen $(MPK4) $(MPK4)/ui .
+
+build/ui/screens.o: screens.cpp screens.h link_tx.h ../esp32/pyoko_link.h
+	@echo "  CPP   $@"
+	@mkdir -p $(@D)
+	@$(CPP) $(ENGINE_FLAGS) -c -o $@ $<
+
+build/ui/%.o: %.c
+	@echo "  CC    $@"
+	@mkdir -p $(@D)
+	@$(CC) $(UI_CFLAGS) -c -o $@ $<
 
 build/core/%.o: ../core/%.cpp
 	@echo "  CPP   $@"

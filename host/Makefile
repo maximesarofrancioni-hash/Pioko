@@ -1,5 +1,6 @@
 # Host build of Pyoko's engine (core/), at 44.1 kHz like the Pi 4 kernel: render a WAV to check a change before
 # flashing.  make -C host && ./host/render out.wav 16 lofi
+# screens: the Pi's display, drawn to PPM files (./host/screens OUTDIR)
 # LIBS_DIR: sst-filters, sst-basic-blocks, simde    MI: pichenettes/eurorack with stmlib cloned into it
 LIBS_DIR ?= ../libs
 MI ?= ../libs/eurorack
@@ -23,8 +24,23 @@ MIS = $(MI)/marbles/random/t_generator.cc $(MI)/marbles/random/x_y_generator.cc 
 	$(MI)/beads/dsp/mu_law.cc $(MI)/beads/dsp/trigger_generator.cc $(MI)/beads/resources.cc \
 	$(MI)/stmlib/dsp/units.cc $(MI)/stmlib/dsp/atan.cc $(MI)/stmlib/utils/random.cc
 
+MPK4 = ../third_party/open-mpk4
+SCREEN = ../web/screen/fl_ui.c $(MPK4)/gfx.c $(MPK4)/ui/ui_boot.c
+
+all: render screens
+
 render: render.cpp $(CORE) $(wildcard ../core/*.h ../core/mods/*.h)
 	$(CXX) $(CXXFLAGS) render.cpp $(CORE) $(OSC) $(MIS) -o $@
 
+# the Pi's display (src/screens.cpp + the page's screens), drawn to PPMs:  ./host/screens OUTDIR
+screen-objs/%.o: %.c
+	@mkdir -p $(@D)
+	$(CC) -std=gnu11 -O2 -w -I$(MPK4) -I$(MPK4)/ui -c $< -o $@
+SCREEN_OBJS = $(patsubst %.c,screen-objs/%.o,$(notdir $(SCREEN)))
+vpath %.c ../web/screen $(MPK4) $(MPK4)/ui
+
+screens: screens.cpp ../src/screens.cpp ../src/screens.h $(SCREEN_OBJS) $(CORE)
+	$(CXX) $(CXXFLAGS) -I../src screens.cpp ../src/screens.cpp $(SCREEN_OBJS) $(CORE) $(OSC) $(MIS) -o $@
+
 clean:
-	rm -f render
+	rm -rf render screens screen-objs

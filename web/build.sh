@@ -6,12 +6,12 @@
 #   - the SP-303 Vinyl Sim JS engine (vinyl_engine.js, vinyl_data.json)
 #   - osc440's presets (../osc440bridge/presets.json, made by ../osc440bridge/dump_presets.cpp)
 #   - Mutable Instruments Beads, Marbles, Tides 2 (pichenettes/eurorack + stmlib, MIT) and the shift register (../core/mods/)
-# LIBS_DIR: sst-filters, sst-basic-blocks, simde    MPK4: open-mpk4 checkout
+# LIBS_DIR: sst-filters, sst-basic-blocks, simde    MPK4: the open-mpk4 display library (default: ../third_party)
 # OSC440: pico-osc440 (default: the copy in ../third_party, built with OSC440_SST_FILTERS)
 # MI: pichenettes/eurorack checkout with stmlib cloned into it
 set -e
 L=${LIBS_DIR:-../libs}
-F=${MPK4:-../../open-mpk4}/firmware/src
+F=${MPK4:-../third_party/open-mpk4}   # open-mpk4 firmware/src, vendored (../third_party/open-mpk4/README.md)
 O=${OSC440:-../third_party/pico-osc440}/src
 E=${MI:-../../eurorack}
 MSRC="$E/marbles/random/t_generator.cc $E/marbles/random/x_y_generator.cc $E/marbles/random/output_channel.cc

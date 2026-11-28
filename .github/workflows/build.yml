@@ -57,3 +57,29 @@ jobs:
         with:
           name: filter-lab-sdcard
           path: sdcard/
+
+  display:
+    # the ESP32-S3 display firmware (esp32/): one image to flash at 0x0
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build with ESP-IDF 5.5
+        uses: espressif/esp-idf-ci-action@v1
+        with:
+          esp_idf_version: v5.5
+          target: esp32s3
+          path: esp32
+          command: idf.py build && cd build && esptool.py --chip esp32s3 merge_bin -o pyoko-display.bin @flash_args
+
+      - name: Collect
+        run: |
+          mkdir display
+          sudo cp esp32/build/pyoko-display.bin display/
+          printf 'Flash at 0x0 (ESP32-S3, USB-C, hold BOOT while plugging in if it does not connect):\n  esptool.py --chip esp32s3 write_flash 0x0 pyoko-display.bin\n' > display/README.txt
+          ls -la display
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pyoko-display-esp32s3
+          path: display/

@@ -19,7 +19,8 @@ Track 2:  SAMPLER                 -> VCF (2 sst filters) -> AMP (att/dec) +-> FX
 It boots into the **Lofi hip hop** scene: 78 BPM, 62% swing, the e-piano on Fmaj9 Em9 Dm9 Cmaj9 through warm low
 passes, the demo break on every 16th at -3 st varispeed, the Vinyl Sim's noise and wow. The serial port plays it, the
 ACT LED flashes on every bar, and the DSP load (% of one core), clock and SoC temperature are logged every 10 s. It runs
-at 44.1 kHz, the SP-303 Vinyl Sim's rate, like the page. The display and the screen pages do not run on the Pi yet.
+at 44.1 kHz, the SP-303 Vinyl Sim's rate, like the page. It draws the page's screens and sends them to an
+ESP32-S3 AMOLED board (see [Display](#display-esp32-s3-amoled)).
 
 The Vinyl Sim is the SP-303's effects DSP program, decoded from its firmware, run on 24-bit integers:
 `core/fx/vinyl.cpp`, a C++ port of the page's `web/vinyl_engine.js`. Its kernel is generated from the page's by
@@ -64,18 +65,50 @@ c          Am F C G / 9th chords        w        resample 2 bars (from the next 
 y          chords / arp / bass          j / J    pitch -/+ 1 st
 o / O      octave -/+                   m        mute
 
+Tab        next screen (display)
 B          Beads on / off               V        Vinyl Sim on / off
 h / H      Vinyl comp -/+ 8             u / U    Vinyl noise -/+ 8
 d / D      Vinyl wow -/+ 8              C        Vinyl compressor: firmware / reconstructed
 ( / )      Vinyl input -/+ 1 dB         - / =    Vinyl output -/+ 1 dB
 ```
 
+### Display (ESP32-S3 AMOLED)
+
+A Waveshare **ESP32-S3-Touch-AMOLED-2.41**, V2 board (PCB marked Rev2.0; V1 boards are wired differently), shows the
+page's screens at 4x on its 600 x 450 AMOLED. The Pi draws them (the page's `web/screen/fl_ui.c` on open-mpk4's
+`gfx.c`, fed by `src/screens.cpp`) on the 150 x 112 canvas, 30 times a second, and sends the rows that changed over
+SPI; the board's firmware (`esp32/`) only receives them and scales them up. Protocol: `esp32/pyoko_link.h`.
+
+| ESP32-S3 board (J8) | Pi 4         | Pin |
+|---------------------|--------------|-----|
+| GPIO1  (SCLK)       | GPIO11 SCLK  | 23  |
+| GPIO2  (MOSI)       | GPIO10 MOSI  | 19  |
+| GPIO4  (CS)         | GPIO8  CE0   | 24  |
+| GPIO5  (HANDSHAKE)  | GPIO25       | 22  |
+| GND                 | GND          | 20  |
+| 3V3                 | 3V3          | 17  |
+
+The 3V3 wire powers the board from the Pi; leave it off while the board's USB-C is plugged in (flashing it). Before
+each packet the Pi waits for HANDSHAKE, which the board raises when it is ready, so the Pi runs the same with no
+display, and a display plugged in late catches up within 5 s.
+
+Flash the board once: download `pyoko-display-esp32s3` from the Actions run and
+`esptool.py --chip esp32s3 write_flash 0x0 pyoko-display.bin` (USB-C; hold BOOT while plugging it in if it does not
+connect). Or build it with ESP-IDF 5.5: `cd esp32 && idf.py set-target esp32s3 build flash`. Settings at the top of
+`esp32/main/main.c`: `FLIP_180` if the picture is upside down, `USE_TE` (frames start on the panel's tearing-effect
+pulse), `BRIGHTNESS`.
+
+The screen follows the keys: the edited track's SEQ (osc440) or SAMPLER, FILTER for the filter keys, VINYL for the
+Vinyl Sim's, FX for Beads; **Tab** steps through SEQ, FILTER, FX, VINYL. `make -C host screens && ./host/screens DIR`
+draws them on a PC (PPM files) and checks the link.
+
 ### Build without a compiler (GitHub Actions)
 
 1. Push this folder to a GitHub repo.
 2. Go to Actions -> build. It runs on every push, or start it with
    "Run workflow".
-3. Download the `filter-lab-sdcard` artifact and copy it to a FAT32 SD card.
+3. Download the `filter-lab-sdcard` artifact and copy it to a FAT32 SD card. `pyoko-display-esp32s3` is the
+   display's firmware.
 
 ### Build locally
 

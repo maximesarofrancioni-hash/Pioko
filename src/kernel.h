@@ -12,8 +12,10 @@
 #include <circle/logger.h>
 #include <circle/gpiopin.h>
 #include <circle/sound/i2ssoundbasedevice.h>
+#include <circle/spimaster.h>
 #include <circle/types.h>
 #include "config.h"
+#include "screens.h"
 
 enum TShutdownMode
 {
@@ -51,6 +53,9 @@ private:
 	void SendSeq (int nTrack);
 	void SendPattern (int nTrack);
 	void SendFilters (int nTrack);
+	void UiState (TUiState &S);
+	void UiSettings (void);		// after a key: the display shows it
+	void PollDisplay (void);
 
 private:
 	CActLED			m_ActLED;
@@ -79,6 +84,12 @@ private:
 	float			m_fSmpPitch;
 	boolean			m_bSmpOn, m_bBeads;
 	boolean			m_bVinyl, m_bVinRecon;
+	const char		*m_pSmpName;
+#if DISPLAY_LINK
+	CSPIMaster		m_SPI;
+	CGPIOPin		m_Handshake;
+#endif
+	unsigned		m_nUiLast, m_nLinkLast, m_nLinkWait, m_nResyncAt;
 	int			m_nVinComp, m_nVinNoise, m_nVinWow;
 	float			m_fVinIn, m_fVinOut;	// dB
 	int			m_nLastBar;

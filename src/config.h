@@ -11,3 +11,9 @@
 
 // sampler memory: mono float frames, from the heap. 16 M frames = 64 MB = 6.3 min at 44.1 kHz.
 #define SAMPLER_FRAMES   (16u << 20)
+
+// the display: Waveshare ESP32-S3-Touch-AMOLED-2.41 running esp32/, over SPI0 (SCLK GPIO11 pin 23, MOSI GPIO10 pin 19,
+// CE0 GPIO8 pin 24) with its HANDSHAKE line on PIN_HANDSHAKE. Set DISPLAY_LINK to 0 to leave SPI0 alone.
+#define DISPLAY_LINK     1
+#define PIN_HANDSHAKE    25     // physical pin 22
+#define DISPLAY_FPS      30

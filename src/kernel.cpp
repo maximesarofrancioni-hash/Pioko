@@ -7,6 +7,7 @@
 #include "kernel.h"
 #include "engine.h"
 #include "scenes.h"
+#include "../esp32/pyoko_link.h"
 #include <circle/util.h>
 #include <circle/string.h>
 
@@ -36,6 +37,12 @@ CKernel::CKernel (void)
 #if PIN_PLAY
 	m_PlayPin (PIN_PLAY, GPIOModeInputPullUp),
 #endif
+	m_pSmpName ("demo break"),
+#if DISPLAY_LINK
+	m_SPI (PYOKO_LINK_HZ, 0, 0, 0),
+	m_Handshake (PIN_HANDSHAKE, GPIOModeInputPullDown),
+#endif
+	m_nUiLast (0), m_nLinkLast (0), m_nLinkWait (0), m_nResyncAt (0),
 	m_bPlaying (TRUE),
 	m_nTrack (0),
 	m_nLastBar (-1),
@@ -111,6 +118,14 @@ TShutdownMode CKernel::Run (void)
 	m_Logger.Write (FromKernel, LogNotice, "Audio running, queue %u frames", nQueue);
 	PrintHelp ();
 	PrintStatus ();
+#if DISPLAY_LINK
+	if (!m_SPI.Initialize ())
+	{
+		m_Logger.Write (FromKernel, LogError, "Cannot initialize SPI0 for the display");
+	}
+#endif
+	pyoko_ui::Init (CTimer::GetClockTicks () / 1000);
+	UiSettings ();
 
 	unsigned nLastStatus = CTimer::GetClockTicks ();
 	u64 nWindowStart = CTimer::GetClockTicks64 ();
@@ -132,6 +147,7 @@ TShutdownMode CKernel::Run (void)
 		}
 
 		PollButtons ();
+		PollDisplay ();
 		m_CPUThrottle.Update ();	// lowers the clock if the SoC gets too hot
 
 		// the ACT LED flashes on every bar
@@ -332,7 +348,8 @@ void CKernel::HandleKey (char c)
 
 	// track 2, the sampler
 	case 'k': fl_smp_demo (); break;
-	case 'w': fl_smp_arm (2); m_Logger.Write (FromKernel, LogNotice, "Resample armed: 2 bars from the next downbeat"); return;
+	case 'w': fl_smp_arm (2); m_pSmpName = "resampled"; pyoko_ui::Show (ScreenSampler, CTimer::GetClockTicks () / 1000);
+		UiSettings (); m_Logger.Write (FromKernel, LogNotice, "Resample armed: 2 bars from the next downbeat"); return;
 	case 'j': case 'J': m_fSmpPitch = Clamp (m_fSmpPitch + (c == 'J' ? 1.f : -1.f), -24.f, 24.f); fl_smp_set (2, m_fSmpPitch); break;
 	case 'm': m_bSmpOn = !m_bSmpOn; fl_smp_set (10, m_bSmpOn ? 1.f : 0.f); break;
 
@@ -346,11 +363,95 @@ void CKernel::HandleKey (char c)
 	case '(': case ')': m_fVinIn = Clamp (m_fVinIn + (c == ')' ? 1.f : -1.f), -12.f, 18.f); fl_vin_set (4, m_fVinIn); break;
 	case '-': case '=': m_fVinOut = Clamp (m_fVinOut + (c == '=' ? 1.f : -1.f), -24.f, 12.f); fl_vin_set (5, m_fVinOut); break;
 
+	case '\t': pyoko_ui::Next (1, CTimer::GetClockTicks () / 1000); UiSettings (); return;
 	case '?': PrintHelp (); return;
 	case 'i': break;
 	default: return;
 	}
+	// the display shows what the key changed
+	unsigned nMs = CTimer::GetClockTicks () / 1000;
+	if (c == '\0') {}
+	else if (strchr ("[]{}fFgGeErRp", c)) pyoko_ui::Show (ScreenFilter, nMs);
+	else if (strchr ("qzx,.vbncyoO12", c)) pyoko_ui::Show (m_nTrack ? ScreenSampler : ScreenSeq, nMs);
+	else if (strchr ("kwjJm", c)) pyoko_ui::Show (ScreenSampler, nMs);
+	else if (strchr ("VChHuUdD()-=", c)) pyoko_ui::Show (ScreenVinyl, nMs);
+	else if (c == 'B') pyoko_ui::Show (ScreenFx, nMs);
+	if (c == 'k') m_pSmpName = "demo break";
+	UiSettings ();
 	PrintStatus ();
+}
+
+void CKernel::UiState (TUiState &S)
+{
+	S.bPlaying = m_bPlaying; S.fBpm = m_fBpm; S.nSwing = m_nSwing; S.nTrack = m_nTrack;
+	for (int t = 0; t < 2; t++)
+	{
+		const TTrack &T = m_Track[t];
+		S.Track[t] = {T.nSeq, T.nSteps, T.nHits, T.nRot, {T.nModel[0], T.nModel[1]}, {T.fCut[0], T.fCut[1]},
+			      {T.fRes[0], T.fRes[1]}, T.bParallel ? true : false};
+	}
+	S.nPreset = m_nPreset; S.nProg = m_nProg; S.nStyle = m_nStyle; S.nOctave = m_nOctave;
+	S.nGate10 = 60; S.nVolume10 = 60;		// the lofi scene's gate 6.0 and volume +6 dB (no keys)
+	S.fSmpPitch = m_fSmpPitch; S.bSmpOn = m_bSmpOn; S.pSmpName = m_pSmpName;
+	S.bBeads = m_bBeads; S.bVinyl = m_bVinyl; S.bVinRecon = m_bVinRecon;
+	S.nVinComp = m_nVinComp; S.nVinNoise = m_nVinNoise; S.nVinWow = m_nVinWow;
+	S.fVinIn = m_fVinIn; S.fVinOut = m_fVinOut;
+}
+
+void CKernel::UiSettings (void)
+{
+	TUiState S;
+	UiState (S);
+	pyoko_ui::Settings (S, CTimer::GetClockTicks () / 1000);
+}
+
+// the display: a frame every 1 / DISPLAY_FPS s, its changed rows sent one packet per call (1.2 ms each), so the
+// audio queue is topped up between packets. A packet goes only while the ESP32 holds HANDSHAKE high; with no
+// display (or a stuck one) the frame is dropped after 300 ms and the next goes whole.
+void CKernel::PollDisplay (void)
+{
+	unsigned nNow = CTimer::GetClockTicks ();
+	if (nNow - m_nUiLast >= CLOCKHZ / DISPLAY_FPS)
+	{
+		m_nUiLast = nNow;
+		TUiState S;
+		UiState (S);
+		pyoko_ui::Live (S, nNow / 1000);
+		bool bDrawn = pyoko_ui::Frame (nNow / 1000);
+#if DISPLAY_LINK
+		if (nNow - m_nResyncAt > 5 * CLOCKHZ && !pyoko_ui::LinkBusy ())
+		{
+			pyoko_ui::LinkResync ();		// a display plugged in or reset late catches up
+			m_nResyncAt = nNow;
+		}
+		if (bDrawn && !pyoko_ui::LinkBusy ())
+		{
+			pyoko_ui::LinkFrame ();
+			m_nLinkWait = nNow;
+		}
+#else
+		(void) bDrawn;
+#endif
+	}
+#if DISPLAY_LINK
+	if (!pyoko_ui::LinkBusy ())
+	{
+		return;
+	}
+	// HANDSHAKE high, and 50 us since the last packet: the ESP32 has dropped it for that one by then
+	if (m_Handshake.Read () == HIGH && nNow - m_nLinkLast > 50)
+	{
+		static u8 Packet[PYOKO_LINK_PACKET];
+		pyoko_ui::LinkNext (Packet);
+		m_SPI.Write (0, Packet, sizeof Packet);
+		m_nLinkLast = m_nLinkWait = CTimer::GetClockTicks ();
+	}
+	else if (nNow - m_nLinkWait > CLOCKHZ * 3 / 10)
+	{
+		pyoko_ui::LinkResync ();
+		m_nLinkWait = nNow;
+	}
+#endif
 }
 
 void CKernel::PrintStatus (void)
@@ -387,6 +488,8 @@ void CKernel::PrintHelp (void)
 	m_Logger.Write (FromKernel, LogNotice,
 		"Osc: n/N preset, c chords, y chords/arp/bass, o/O octave | Sampler: k demo break, w resample 2 bars, j/J pitch, "
 		"m mute");
+	m_Logger.Write (FromKernel, LogNotice,
+		"Display: Tab next screen (SEQ, FILTER, FX, VINYL)");
 	m_Logger.Write (FromKernel, LogNotice,
 		"FX: B Beads on/off | V Vinyl Sim on/off, h/H comp, u/U noise, d/D wow, ( ) input dB, - = output dB, "
 		"C compressor firmware/reconstructed");
