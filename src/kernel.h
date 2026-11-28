@@ -78,6 +78,9 @@ private:
 	int			m_nPreset, m_nProg, m_nStyle, m_nOctave;
 	float			m_fSmpPitch;
 	boolean			m_bSmpOn, m_bBeads;
+	boolean			m_bVinyl, m_bVinRecon;
+	int			m_nVinComp, m_nVinNoise, m_nVinWow;
+	float			m_fVinIn, m_fVinOut;	// dB
 	int			m_nLastBar;
 	u64			m_nBusyTicks;
 	unsigned		m_nLedOffAt;

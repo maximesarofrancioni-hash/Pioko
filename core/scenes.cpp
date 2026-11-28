@@ -56,4 +56,7 @@ void pyoko_scene_lofi()
     fl_smp_set(11, 16.f); fl_smp_set(12, 16.f); fl_smp_set(13, 0.f);   // steps, hits, rotate
     // FX: Beads bypassed
     fl_mod_set(3, 0, 0.f);
+    // the Vinyl Sim's noise and wow; -6 dB in and out: no clipping
+    fl_vin_set(6, 0.f); fl_vin_set(1, 64.f); fl_vin_set(2, 48.f); fl_vin_set(3, 40.f);
+    fl_vin_set(4, -6.f); fl_vin_set(5, -6.f); fl_vin_set(0, 1.f);
 }

@@ -45,6 +45,8 @@ void fl_smp_arm(int bars);
 void fl_smp_trigger(int slice);
 float *fl_smp_info();
 uint8_t *fl_smp_overview(int cols);
+void fl_vin_set(int key, float v);
+float fl_vin_gain();
 
 #ifdef __cplusplus
 }

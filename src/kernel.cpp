@@ -3,7 +3,7 @@
 // Single core, no scheduler: the main loop renders FL_BLOCK-frame blocks of the engine (core/) into Circle's sound
 // write queue whenever there is room, and the I2S DMA interrupt drains it. Rendering never runs in interrupt
 // context, so the DSP can use the FPU / NEON freely. It boots into the Lofi hip hop scene; the serial port (115200)
-// and two buttons play it. The page's SP-303 Vinyl Sim is JavaScript and does not run here yet.
+// and two buttons play it. The mix goes through Beads and the SP-303 Vinyl Sim (core/fx/vinyl.cpp).
 #include "kernel.h"
 #include "engine.h"
 #include "scenes.h"
@@ -68,7 +68,7 @@ boolean CKernel::Initialize (void)
 
 TShutdownMode CKernel::Run (void)
 {
-	m_Logger.Write (FromKernel, LogNotice, "Pyoko, %u Hz: osc440 + sampler, sst-filters, Marbles, Tides, Beads",
+	m_Logger.Write (FromKernel, LogNotice, "Pyoko, %u Hz: osc440 + sampler, sst-filters, Marbles, Tides, Beads, SP-303 Vinyl Sim",
 			SAMPLE_RATE);
 
 	{
@@ -210,6 +210,7 @@ void CKernel::Lofi (void)
 	m_Track[0] = {0, 16, 3, 0, {17, 4}, {100.f, 86.f}, {0.1f, 0.12f}, FALSE};
 	m_Track[1] = {0, 16, 16, 0, {17, 4}, {135.f, 135.f}, {0.f, 0.f}, FALSE};
 	m_fSmpPitch = -3.f; m_bSmpOn = TRUE; m_bBeads = FALSE;
+	m_bVinyl = TRUE; m_bVinRecon = FALSE; m_nVinComp = 64; m_nVinNoise = 48; m_nVinWow = 40; m_fVinIn = m_fVinOut = -6.f;
 }
 
 void CKernel::SendSeq (int nTrack)
@@ -337,6 +338,13 @@ void CKernel::HandleKey (char c)
 
 	// FX
 	case 'B': m_bBeads = !m_bBeads; fl_mod_set (3, 0, m_bBeads ? 1.f : 0.f); break;
+	case 'V': m_bVinyl = !m_bVinyl; fl_vin_set (0, m_bVinyl ? 1.f : 0.f); break;
+	case 'C': m_bVinRecon = !m_bVinRecon; fl_vin_set (6, m_bVinRecon ? 1.f : 0.f); break;
+	case 'h': case 'H': m_nVinComp = ClampI (m_nVinComp + (c == 'H' ? 8 : -8), 0, 127); fl_vin_set (1, (float) m_nVinComp); break;
+	case 'u': case 'U': m_nVinNoise = ClampI (m_nVinNoise + (c == 'U' ? 8 : -8), 0, 127); fl_vin_set (2, (float) m_nVinNoise); break;
+	case 'd': case 'D': m_nVinWow = ClampI (m_nVinWow + (c == 'D' ? 8 : -8), 0, 127); fl_vin_set (3, (float) m_nVinWow); break;
+	case '(': case ')': m_fVinIn = Clamp (m_fVinIn + (c == ')' ? 1.f : -1.f), -12.f, 18.f); fl_vin_set (4, m_fVinIn); break;
+	case '-': case '=': m_fVinOut = Clamp (m_fVinOut + (c == '=' ? 1.f : -1.f), -24.f, 12.f); fl_vin_set (5, m_fVinOut); break;
 
 	case '?': PrintHelp (); return;
 	case 'i': break;
@@ -347,8 +355,8 @@ void CKernel::HandleKey (char c)
 
 void CKernel::PrintStatus (void)
 {
-	m_Logger.Write (FromKernel, LogNotice, "%s %.0f BPM, swing %d%% | editing track %d | Beads %s",
-			m_bPlaying ? "playing" : "paused", (double) m_fBpm, m_nSwing, m_nTrack + 1, m_bBeads ? "on" : "off");
+	m_Logger.Write (FromKernel, LogNotice, "%s %.0f BPM, swing %d%% | editing track %d",
+			m_bPlaying ? "playing" : "paused", (double) m_fBpm, m_nSwing, m_nTrack + 1);
 	for (int t = 0; t < 2; t++)
 	{
 		const TTrack &T = m_Track[t];
@@ -364,6 +372,9 @@ void CKernel::PrintStatus (void)
 				T.bParallel ? "parallel" : "series", fl_filter_name (T.nModel[0]), (double) T.fCut[0], (double) T.fRes[0],
 				fl_filter_name (T.nModel[1]), (double) T.fCut[1], (double) T.fRes[1]);
 	}
+	m_Logger.Write (FromKernel, LogNotice, "  FX: Beads %s | Vinyl Sim %s, comp %d (%s), noise %d, wow %d, in %.0f dB, out %.0f dB",
+			m_bBeads ? "on" : "off", m_bVinyl ? "on" : "off", m_nVinComp, m_bVinRecon ? "reconstructed" : "firmware",
+			m_nVinNoise, m_nVinWow, (double) m_fVinIn, (double) m_fVinOut);
 }
 
 void CKernel::PrintHelp (void)
@@ -375,5 +386,8 @@ void CKernel::PrintHelp (void)
 		"f/F g/G cutoffs, e/E r/R resonances, p series/parallel");
 	m_Logger.Write (FromKernel, LogNotice,
 		"Osc: n/N preset, c chords, y chords/arp/bass, o/O octave | Sampler: k demo break, w resample 2 bars, j/J pitch, "
-		"m mute | B Beads on/off");
+		"m mute");
+	m_Logger.Write (FromKernel, LogNotice,
+		"FX: B Beads on/off | V Vinyl Sim on/off, h/H comp, u/U noise, d/D wow, ( ) input dB, - = output dB, "
+		"C compressor firmware/reconstructed");
 }

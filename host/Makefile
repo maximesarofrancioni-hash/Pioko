@@ -1,4 +1,4 @@
-# Host build of Pyoko's engine (core/), at 48 kHz like the Pi 4 kernel: render a WAV to check a change before
+# Host build of Pyoko's engine (core/), at 44.1 kHz like the Pi 4 kernel: render a WAV to check a change before
 # flashing.  make -C host && ./host/render out.wav 16 lofi
 # LIBS_DIR: sst-filters, sst-basic-blocks, simde    MI: pichenettes/eurorack with stmlib cloned into it
 LIBS_DIR ?= ../libs
@@ -10,7 +10,7 @@ ifeq ($(shell uname -m),x86_64)
 CXXFLAGS += -msse4.1
 endif
 
-CORE = ../core/engine.cpp ../core/scenes.cpp ../core/wave_lane.cpp ../core/mods/mods.cpp ../core/sampler.cpp
+CORE = ../core/engine.cpp ../core/scenes.cpp ../core/wave_lane.cpp ../core/mods/mods.cpp ../core/sampler.cpp ../core/fx/vinyl.cpp
 OSC = $(O)/synth/sst_filter.cpp $(O)/dsp/buffer.cpp $(O)/dsp/interpolate.cpp $(O)/synth/saw_osc.cpp \
 	$(O)/synth/saw_tables.cpp $(O)/synth/adsr.cpp $(O)/synth/wavetable_osc.cpp $(O)/synth/wavetable_data.cpp \
 	$(O)/synth/wavetable_plaits.cpp $(O)/synth/oscillator.cpp $(O)/synth/dadsr.cpp $(O)/synth/mseg.cpp \

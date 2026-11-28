@@ -1,4 +1,4 @@
-// Host test: renders Pyoko's engine (core/) to a WAV file and times it, at 48 kHz like the Pi 4 kernel.
+// Host test: renders Pyoko's engine (core/) to a WAV file and times it, at 44.1 kHz like the Pi 4 kernel.
 //   render out.wav [seconds] [lofi]
 // "lofi" starts from the Lofi hip hop scene; without it, the engine's defaults.
 #include "engine.h"
@@ -11,7 +11,7 @@
 #include <cstring>
 #include <vector>
 
-static std::vector<float> g_ram(1 << 22);   // 87 s of sample memory at 48 kHz
+static std::vector<float> g_ram(1 << 22);   // 95 s of sample memory at 44.1 kHz
 extern "C" float *pyoko_sample_ram(int *frames) { *frames = (int)g_ram.size(); return g_ram.data(); }
 
 static void put32(FILE *f, uint32_t v) { fwrite(&v, 4, 1, f); }
@@ -21,7 +21,7 @@ int main(int argc, char **argv)
 {
     const char *path = argc > 1 ? argv[1] : "pyoko.wav";
     const double secs = argc > 2 ? atof(argv[2]) : 16.0;
-    const int sr = 48000;
+    const int sr = 44100;   // core/config/audio_config.h
     fl_init((float)sr);
     if (argc > 3 && !strcmp(argv[3], "lofi")) pyoko_scene_lofi();
 

@@ -11,15 +11,19 @@ page (see [Browser version](#browser-version)). Both run the same engine, `core/
 ```
             SEQ (per track: Euclid | Marbles | shift register)
 Track 1:  OSC (osc440, 16 voices) -> VCF (2 sst filters) -> AMP (env 2) --+
-Track 2:  SAMPLER                 -> VCF (2 sst filters) -> AMP (att/dec) +-> FX: Beads (-> Vinyl Sim, browser only)
+Track 2:  SAMPLER                 -> VCF (2 sst filters) -> AMP (att/dec) +-> FX: Beads -> Vinyl Sim
 ```
 
 ## The Pi 4 kernel
 
 It boots into the **Lofi hip hop** scene: 78 BPM, 62% swing, the e-piano on Fmaj9 Em9 Dm9 Cmaj9 through warm low
-passes, the demo break on every 16th at -3 st varispeed. The serial port plays it, the ACT LED flashes on every bar,
-and the DSP load (% of one core), clock and SoC temperature are logged every 10 s. The page's SP-303 Vinyl Sim is
-JavaScript and does not run on the Pi yet; neither do the display and the screen pages.
+passes, the demo break on every 16th at -3 st varispeed, the Vinyl Sim's noise and wow. The serial port plays it, the
+ACT LED flashes on every bar, and the DSP load (% of one core), clock and SoC temperature are logged every 10 s. It runs
+at 44.1 kHz, the SP-303 Vinyl Sim's rate, like the page. The display and the screen pages do not run on the Pi yet.
+
+The Vinyl Sim is the SP-303's effects DSP program, decoded from its firmware, run on 24-bit integers:
+`core/fx/vinyl.cpp`, a C++ port of the page's `web/vinyl_engine.js`. Its kernel is generated from the page's by
+`core/fx/gen_vinyl.py`, and its output is bit-identical to the page's.
 
 ### Wiring (Pi 4 -> PCM5102)
 
@@ -60,7 +64,10 @@ c          Am F C G / 9th chords        w        resample 2 bars (from the next 
 y          chords / arp / bass          j / J    pitch -/+ 1 st
 o / O      octave -/+                   m        mute
 
-B          Beads on / off
+B          Beads on / off               V        Vinyl Sim on / off
+h / H      Vinyl comp -/+ 8             u / U    Vinyl noise -/+ 8
+d / D      Vinyl wow -/+ 8              C        Vinyl compressor: firmware / reconstructed
+( / )      Vinyl input -/+ 1 dB         - / =    Vinyl output -/+ 1 dB
 ```
 
 ### Build without a compiler (GitHub Actions)
@@ -100,12 +107,12 @@ make -C host                          # needs libs/ as above
 ./host/render out.wav 16 lofi         # 16 s of the lofi scene; without "lofi", the engine's defaults
 ```
 
-This renders the same engine at 48 kHz, as the Pi does, to a WAV file on your PC, to check a change before flashing.
+This renders the same engine at 44.1 kHz, as the Pi does, to a WAV file on your PC, to check a change before flashing.
 
 ### Sampler
 
-`core/sampler.h/.cpp`: one mono sample in RAM (on the Pi `SAMPLER_FRAMES` floats from the heap, 64 MB = 5.8 min at
-48 kHz by default). Slice mode cuts the START..END region into 4/8/16 slices or at its onsets (auto: energy-rise
+`core/sampler.h/.cpp`: one mono sample in RAM (on the Pi `SAMPLER_FRAMES` floats from the heap, 64 MB = 6.3 min at
+44.1 kHz by default). Slice mode cuts the START..END region into 4/8/16 slices or at its onsets (auto: energy-rise
 detection, up to 16), and each hit plays the slice under its step (or a random one), choking the previous one; one
 shot plays the region. Pitch +-24 st + fine cents (Hermite), varispeed or keep time (two 40 ms grains), attack, decay
 (0 = hold), reverse, 4 voices. Resample records the mix from the next downbeat for 1/2/4 bars. A synthesised one-bar
@@ -160,7 +167,8 @@ parameters per page in `PAGES`; the panel under the display mirrors them).
 
 Sources: osc440 is in `third_party/pico-osc440`; built with `OSC440_SST_FILTERS` it uses the sst filters (without
 the flag it keeps its own SVF and ladder, so its RP2350 build is unchanged). The Mutable Instruments code comes from
-pichenettes/eurorack (MIT), unmodified, via `core/mods/` and `web/tides_view/`. `web/build.sh` (needs Emscripten)
+pichenettes/eurorack (MIT), unmodified, via `core/mods/` and `web/tides_view/`. The page runs the Vinyl Sim in JavaScript (`web/vinyl_engine.js`); the
+engine's C++ port (`fl_vin_set`) stays off there. `web/build.sh` (needs Emscripten)
 needs `LIBS_DIR` (sst-filters, sst-basic-blocks, simde), `MPK4` (open-mpk4) and `MI` (eurorack with stmlib cloned into
 it), compiles the engine, the display and the TIDES view to WebAssembly and writes one self-contained
 `web/filter-lab.html`, which runs in an AudioWorklet.

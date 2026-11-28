@@ -7,6 +7,7 @@
 #include "sampler.h"
 #include "mods/mods.h"
 #include "synth/sst_filter.h"
+#include "fx/vinyl.h"
 #include "config/audio_config.h"
 #include <cmath>
 static constexpr int kBlock = FL_BLOCK;   // frames per fl_render()
@@ -42,6 +43,9 @@ static mods::Shift shiftReg;
 static mods::MarblesState marbles;
 static mods::TidesState tides;
 static mods::BeadsState beads;
+// the SP-303 Vinyl Sim, last; off by default (the page runs its own, in the worklet)
+static VinylSim vinyl;
+static struct { bool on = false; int comp = 64, noise = 0, wow = 0; double gin = 1, gout = 1; } vin;
 static float modInfo[40];
 static unsigned lastNoteOns = 0;
 static float applied[16];          // Tides offset applied per destination last block
@@ -56,6 +60,7 @@ API void fl_init(float sr)
     mods::MarblesInit(sr / kBlock);
     mods::TidesInit();
     mods::BeadsInit();
+    vinyl.Init();
     int frames = 0;
     float *ram = pyoko_sample_ram(&frames);
     smp.Init(ram, frames, sr); smp.MakeDemo();
@@ -172,7 +177,7 @@ API void fl_render()
         trk.env *= envK;
         for (int i = 0; i < kBlock; ++i) { outL[i] += sL[i]; outR[i] += sL[i]; }
     }
-    // Beads on the mix, before the Vinyl Sim (which runs in the worklet)
+    // Beads on the mix, before the Vinyl Sim
     if (beads.on)
     {
         mods::BeadsState b = beads;
@@ -193,7 +198,28 @@ API void fl_render()
             if (a > 0.8f) *x = std::copysign(0.8f + 0.2f * std::tanh((a - 0.8f) * 5.f), *x);
         }
     }
+    if (vin.on) vinyl.ProcessFloat(outL, outR, kBlock, vin.gin, vin.gout);
 }
+
+// ---- the Vinyl Sim: 0 on, 1 comp, 2 noise, 3 wow (0..127), 4 input, 5 output (dB), 6 compressor (0 firmware,
+// 1 reconstructed; a change clears its state, as the page's does)
+API void fl_vin_set(int key, float v)
+{
+    switch (key)
+    {
+    case 0: vin.on = v > 0.5f; break;
+    case 1: vin.comp = (int)v; break;
+    case 2: vin.noise = (int)v; break;
+    case 3: vin.wow = (int)v; break;
+    case 4: vin.gin = std::pow(10.0, v / 20.0); return;
+    case 5: vin.gout = std::pow(10.0, v / 20.0); return;
+    case 6: if ((v > 0.5f) != vinyl.recon()) { vinyl.Reset(); vinyl.SetRecon(v > 0.5f); } return;
+    default: return;
+    }
+    vinyl.SetKnobs(vin.comp, vin.noise, vin.wow);
+}
+// the lowest compressor gain since the last call (1 = no reduction)
+API float fl_vin_gain() { return vinyl.TakeMinGain(); }
 API float *fl_left() { return outL; }
 API float *fl_right() { return outR; }
 API int fl_block() { return kBlock; }
