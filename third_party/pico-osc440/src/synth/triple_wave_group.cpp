@@ -237,6 +237,232 @@ void AUDIO_HOT(TripleWaveGroup::set_param)(uint16_t id, float value) {
   }
 }
 
+#ifdef OSC440_SST_FILTERS
+void AUDIO_HOT(TripleWaveGroup::prepare_voice)(Voice& v, Work& w, int index) {
+  constexpr float kInvBlock = 1.0f / kN;
+  constexpr float kInvSampleRate = 1.0f / audio::kSampleRate;
+
+  // ---- Control rate: sources, matrix, destinations ----
+  float src[mod::kNumSources];
+  src[mod::kSrcNone] = 0.0f;
+  for (int l = 0; l < kLfos; ++l) src[mod::kSrcLfo1 + l] = lfo_used_[l] ? v.lfo[l].process(v.lfo_rate_mod[l]) : 0.0f;
+  for (int e = 0; e < kEnvs; ++e) src[mod::kSrcEnv1 + e] = env_used_[e] ? v.env[e].process() : 0.0f;
+  for (int o = 0; o < kOscs; ++o) src[mod::kSrcWaveEnv1 + o] = wave_env_used_[o] ? v.wave_env[o].process() : 0.0f;
+  src[mod::kSrcVelocity] = v.velocity;
+  src[mod::kSrcKey] = (v.pitch - 60.0f) * (1.0f / 60.0f);
+  src[mod::kSrcModWheel] = mod_wheel_;
+  src[mod::kSrcPressure] = pressure_;
+  src[mod::kSrcExpression] = expression_;
+  for (int o = 0; o < kOscs; ++o) src[mod::kSrcOsc1 + o] = v.last_osc[o][kN - 1];   // for block-rate uses
+  src[mod::kSrcNoise] = v.last_noise;
+
+  float dst[mod::kNumDestinations];
+  dsp::clear(dst, mod::kNumDestinations);
+  matrix_.apply(src, dst);
+  for (int l = 0; l < kLfos; ++l) v.lfo_rate_mod[l] = dst[mod::kDstLfo1Rate + l];
+
+  float level_target[kOscs];
+  bool needed[kOscs];
+  for (int o = 0; o < kOscs; ++o) {
+    const OscSettings& s = osc_[o];
+    v.osc[o].set_pitch(v.pitch + s.tune + s.fine * 0.01f + dst[mod::kDstPitch1 + o]);
+    v.osc[o].set_wave(s.wave + s.wave_env * src[mod::kSrcWaveEnv1 + o] + dst[mod::kDstWave1 + o], scan_);
+    v.osc[o].set_pulse_width(s.pw + dst[mod::kDstPw1 + o]);
+    level_target[o] = dsp::clamp(s.level + dst[mod::kDstLevel1 + o], 0.0f, 2.0f);
+  }
+  // An oscillator renders when something can hear it: its level, its FM or sync
+  // partner, or the matrix
+  for (int o = 0; o < kOscs; ++o) {
+    const int next = (o + 1) % kOscs;
+    needed[o] = level_target[o] != 0.0f || v.osc_level[o] != 0.0f || audio_level_[o] ||
+                osc_[next].fm != 0.0f || (o < kOscs - 1 && osc_[next].sync) || source_used_[o];
+  }
+
+  const float key = key_track_ * (v.pitch - 60.0f);
+  const float fenv = src[mod::kSrcEnv1];
+  const float svf_note = svf_cutoff_ + key + svf_env_ * fenv + dst[mod::kDstCutoff1];
+  const float svf_res = dsp::clamp(svf_resonance_ + dst[mod::kDstResonance1], 0.0f, 1.0f);
+  // Fully open, no resonance, low pass: the SVF would only shave the top octave
+  // a little, so it is left out
+  // filter 1 fully open with no resonance is left out, as the SVF was
+  const bool svf_bypass = svf_note >= kSvfOpenNote && svf_res == 0.0f;
+  SstQuad &q1 = q1_[index >> 2], &q2 = q2_[index >> 2];
+  const int lane = index & 3;
+  if (!svf_bypass) q1.set(lane, svf_note, svf_res);
+  const float f2_note = ladder_cutoff_ + key + ladder_env_ * fenv + dst[mod::kDstCutoff2];
+  q2.set(lane, f2_note, dsp::clamp(ladder_resonance_ + dst[mod::kDstResonance2], 0.0f, 1.0f));
+  const float drive = drive_ + dst[mod::kDstDrive];
+
+
+  const float amp = dsp::clamp(src[mod::kSrcEnv2] * v.velocity * level_ + dst[mod::kDstAmp], 0.0f, 1.0f);
+  const float angle = (dsp::clamp(pan_ + dst[mod::kDstPan], -1.0f, 1.0f) + 1.0f) * 0.125f;
+  const float pan_l = dsp::fast_sin_cycles(angle + 0.25f), pan_r = dsp::fast_sin_cycles(angle);
+
+  // ---- Audio rate: oscillators in order, so 1 -> 2 -> 3 see each other's
+  // current block; anything later in line comes from its last block ----
+  float (&cur)[kOscs][kN] = w.cur;
+  float (&noise)[kN] = w.noise;
+  if (source_used_[3]) {
+    uint32_t r = v.noise_state;
+    for (size_t i = 0; i < kN; ++i) {
+      r ^= r << 13;
+      r ^= r >> 17;
+      r ^= r << 5;
+      noise[i] = static_cast<float>(static_cast<int32_t>(r)) * (1.0f / 2147483648.0f);
+    }
+    v.noise_state = r;
+    v.last_noise = noise[kN - 1];
+  }
+  float sync[kOscs][kN];
+  for (int o = 0; o < kOscs; ++o) {
+    if (!needed[o]) {
+      dsp::clear(cur[o], kN);
+      continue;
+    }
+    const float* signal[4] = {o > 0 ? cur[0] : v.last_osc[0], o > 1 ? cur[1] : v.last_osc[1],
+                              v.last_osc[2], noise};
+    float fm[kN];
+    bool has_fm = false;
+    const float* neighbour = o == 0 ? v.last_osc[kOscs - 1] : cur[o - 1];
+    const float depth = osc_[o].fm, block_fm = dst[mod::kDstFm1 + o];
+    if (depth != 0.0f || block_fm != 0.0f) {
+      for (size_t i = 0; i < kN; ++i) fm[i] = depth * neighbour[i] + block_fm;
+      has_fm = true;
+    } else if (audio_dst_[mod::kDstFm1 + o]) {
+      dsp::clear(fm, kN);
+    }
+    if (audio_dst_[mod::kDstFm1 + o]) has_fm |= matrix_.apply_audio(mod::kDstFm1 + o, signal, fm, kN);
+    const bool slave = o > 0 && osc_[o].sync;
+    const bool master = o < kOscs - 1 && osc_[o + 1].sync;
+    v.osc[o].render(cur[o], kN, has_fm ? fm : nullptr, slave ? sync[o - 1] : nullptr, master ? sync[o] : nullptr);
+  }
+
+  // Mix, with levels ramped and modulated at audio rate (AM, ring modulation)
+  const float* signal[4] = {cur[0], cur[1], cur[2], noise};
+  float* mix = w.mix;
+  dsp::clear(mix, kN);
+  for (int o = 0; o < kOscs; ++o) {
+    if (!needed[o]) continue;
+    float g = v.osc_level[o];
+    const float step = (level_target[o] - g) * kInvBlock;
+    if (audio_level_[o]) {
+      float am[kN];
+      dsp::clear(am, kN);
+      matrix_.apply_audio(mod::kDstLevel1 + o, signal, am, kN);
+      for (size_t i = 0; i < kN; ++i) {
+        g += step;
+        mix[i] += cur[o][i] * (g + am[i]);
+      }
+    } else if (level_target[o] != 0.0f || g != 0.0f) {
+      for (size_t i = 0; i < kN; ++i) {
+        g += step;
+        mix[i] += cur[o][i] * g;
+      }
+    }
+    v.osc_level[o] = level_target[o];
+  }
+
+  w.svf_bypass = svf_bypass;
+  w.drive = drive;
+  w.amp = amp;
+  w.pan_l = pan_l;
+  w.pan_r = pan_r;
+}
+
+// The filters of all the live voices, four at a time: filter 1 (skipped while fully open, crossfaded in and out over
+// a block, as f1_block did per voice), drive, filter 2; in series, or both in parallel and averaged.
+void AUDIO_HOT(TripleWaveGroup::filter_voices)() {
+  for (int g = 0; g < kVoices / 4; ++g) {
+    float* x1[4] = {nullptr, nullptr, nullptr, nullptr};
+    bool fade[4] = {false, false, false, false};
+    for (int l = 0; l < 4; ++l) {
+      Work& w = work_[g * 4 + l];
+      if (!w.live) continue;
+      Voice& v = voice_[g * 4 + l];
+      float* in = w.mix;
+      if (parallel_) {
+        dsp::copy(w.filtered, w.mix, kN);
+        in = w.filtered;
+      }
+      if (w.svf_bypass && v.f1_bypassed) continue;           // filter 1 left out
+      if (!w.svf_bypass && !v.f1_bypassed) { x1[l] = in; continue; }
+      dsp::copy(w.wet, in, kN);                               // changing: one block's crossfade
+      x1[l] = w.wet;
+      fade[l] = true;
+    }
+    q1_[g].process_block(x1, kN);
+    float* x2[4] = {nullptr, nullptr, nullptr, nullptr};
+    for (int l = 0; l < 4; ++l) {
+      Work& w = work_[g * 4 + l];
+      if (!w.live) continue;
+      Voice& v = voice_[g * 4 + l];
+      float* x = parallel_ ? w.filtered : w.mix;
+      if (fade[l]) {
+        for (size_t i = 0; i < kN; ++i) {
+          const float k = static_cast<float>(i + 1) * (1.0f / kN);   // towards the new state
+          x[i] = w.svf_bypass ? w.wet[i] + (x[i] - w.wet[i]) * k : x[i] + (w.wet[i] - x[i]) * k;
+        }
+        if (w.svf_bypass) q1_[g].reset_lane(l);               // starts clean when it comes back
+        v.f1_bypassed = w.svf_bypass;
+      }
+      if (parallel_) {
+        for (size_t i = 0; i < kN; ++i) w.f2in[i] = w.mix[i] * w.drive;
+        x2[l] = w.f2in;
+      } else {
+        for (size_t i = 0; i < kN; ++i) w.filtered[i] = w.mix[i] * w.drive;
+        x2[l] = w.filtered;
+      }
+    }
+    q2_[g].process_block(x2, kN);
+    if (parallel_)
+      for (int l = 0; l < 4; ++l) {
+        Work& w = work_[g * 4 + l];
+        if (w.live)
+          for (size_t i = 0; i < kN; ++i) w.filtered[i] = 0.5f * (w.filtered[i] + w.f2in[i]);
+      }
+  }
+}
+
+void AUDIO_HOT(TripleWaveGroup::finish_voice)(Voice& v, Work& w, Bus& out) {
+  constexpr float kInvBlock = 1.0f / kN;
+  const float amp = w.amp, pan_l = w.pan_l, pan_r = w.pan_r;
+  const float* filtered = w.filtered;
+  const float* signal[4] = {w.cur[0], w.cur[1], w.cur[2], w.noise};
+  float (&cur)[kOscs][kN] = w.cur;
+  // VCA (ramped, plus audio-rate modulation) and pan
+  const float target_l = amp * pan_l, target_r = amp * pan_r;
+  float gl = v.gain_l, gr = v.gain_r;
+  const float step_l = (target_l - gl) * kInvBlock, step_r = (target_r - gr) * kInvBlock;
+  if (audio_dst_[mod::kDstAmp]) {
+    float am[kN];
+    dsp::clear(am, kN);
+    matrix_.apply_audio(mod::kDstAmp, signal, am, kN);
+    for (size_t i = 0; i < kN; ++i) {
+      gl += step_l;
+      gr += step_r;
+      const float y = filtered[i];
+      out.l[i] += y * (gl + am[i] * pan_l);
+      out.r[i] += y * (gr + am[i] * pan_r);
+    }
+  } else {
+    for (size_t i = 0; i < kN; ++i) {
+      gl += step_l;
+      gr += step_r;
+      out.l[i] += filtered[i] * gl;
+      out.r[i] += filtered[i] * gr;
+    }
+  }
+  v.gain_l = target_l;
+  v.gain_r = target_r;
+
+  for (int o = 0; o < kOscs; ++o) {
+    if (keep_last_[o]) dsp::copy(v.last_osc[o], cur[o], kN);
+  }
+}
+
+#endif
+
+#ifndef OSC440_SST_FILTERS
 void AUDIO_HOT(TripleWaveGroup::render_voice)(Voice& v, Bus& out) {
   constexpr float kInvBlock = 1.0f / kN;
   constexpr float kInvSampleRate = 1.0f / audio::kSampleRate;
@@ -447,25 +673,9 @@ void AUDIO_HOT(TripleWaveGroup::render_voice)(Voice& v, Bus& out) {
   }
 }
 
-#ifdef OSC440_SST_FILTERS
-// Filter 1 in place, or skipped; on a change between the two, one block's crossfade
-void AUDIO_HOT(TripleWaveGroup::f1_block)(Voice& v, float* x, bool bypass) {
-  if (bypass && v.f1_bypassed) return;
-  if (!bypass && !v.f1_bypassed) {
-    v.f1.process_block(x, kN);
-    return;
-  }
-  float wet[kN];
-  dsp::copy(wet, x, kN);
-  v.f1.process_block(wet, kN);
-  for (size_t i = 0; i < kN; ++i) {
-    const float g = static_cast<float>(i + 1) * (1.0f / kN);   // towards the new state
-    x[i] = bypass ? wet[i] + (x[i] - wet[i]) * g : x[i] + (wet[i] - x[i]) * g;
-  }
-  if (bypass) v.f1.reset();   // starts clean when it comes back
-  v.f1_bypassed = bypass;
-}
-#else
+#endif
+
+#ifndef OSC440_SST_FILTERS
 // The SVF in place, or skipped; on a change between the two, one block's crossfade
 void AUDIO_HOT(TripleWaveGroup::svf_block)(Voice& v, float* x, bool bypass) {
   if (bypass && v.svf_bypassed) return;
@@ -488,10 +698,27 @@ void AUDIO_HOT(TripleWaveGroup::svf_block)(Voice& v, float* x, bool bypass) {
 void AUDIO_HOT(TripleWaveGroup::render)(Bus& out) {
   if (usage_dirty_) update_usage();
   out.clear();
+#ifdef OSC440_SST_FILTERS
+  // oscillators per voice, the filters four voices at a time, the VCAs per voice (into out in voice order, as
+  // one pass per voice would)
+  for (auto& q : q1_) q.set_model(filter_model_[0]);
+  for (auto& q : q2_) q.set_model(filter_model_[1]);
+  bool any = false;
+  for (int i = 0; i < kVoices; ++i) {
+    Voice& v = voice_[i];
+    work_[i].live = !(v.env[1].idle() && v.gain_l == 0.0f && v.gain_r == 0.0f);   // else silent
+    if (work_[i].live) { prepare_voice(v, work_[i], i); any = true; }
+  }
+  if (!any) return;
+  filter_voices();
+  for (int i = 0; i < kVoices; ++i)
+    if (work_[i].live) finish_voice(voice_[i], work_[i], out);
+#else
   for (Voice& v : voice_) {
     if (v.env[1].idle() && v.gain_l == 0.0f && v.gain_r == 0.0f) continue;   // silent voice
     render_voice(v, out);
   }
+#endif
 }
 
 }  // namespace synth

@@ -5,7 +5,7 @@
 LIBS_DIR ?= ../libs
 MI ?= ../libs/eurorack
 O = ../third_party/pico-osc440/src
-CXXFLAGS = -std=c++20 -O2 -fno-exceptions -DTEST -DOSC440_SST_FILTERS -DSST_FILTER_POOL=80 -Wno-deprecated-enum-float-conversion \
+CXXFLAGS = -std=c++20 -O2 -fno-exceptions -DTEST -DOSC440_SST_FILTERS -DSST_FILTER_POOL=80 -DSST_QUAD_POOL=16 -Wno-deprecated-enum-float-conversion \
 	-I../core -I$(O) -I$(MI) -I$(LIBS_DIR)/sst-filters/include -I$(LIBS_DIR)/sst-basic-blocks/include -I$(LIBS_DIR)/simde
 ifeq ($(shell uname -m),x86_64)
 CXXFLAGS += -msse4.1
@@ -30,7 +30,7 @@ SCREEN = ../web/screen/fl_ui.c $(MPK4)/gfx.c $(MPK4)/ui/ui_boot.c
 
 all: render screens
 
-render: render.cpp $(CORE) $(wildcard ../core/*.h ../core/mods/*.h)
+render: Makefile render.cpp $(CORE) $(OSC) $(MIS) $(wildcard ../core/*.h ../core/*/*.h $(O)/*/*.h)
 	$(CXX) $(CXXFLAGS) render.cpp $(CORE) $(OSC) $(MIS) -o $@
 
 # the Pi's display (src/screens.cpp + the page's screens), drawn to PPMs:  ./host/screens OUTDIR
@@ -40,7 +40,7 @@ screen-objs/%.o: %.c
 SCREEN_OBJS = $(patsubst %.c,screen-objs/%.o,$(notdir $(SCREEN)))
 vpath %.c ../web/screen $(MPK4) $(MPK4)/ui
 
-screens: screens.cpp ../src/screens.cpp ../src/screens.h $(SCREEN_OBJS) $(CORE)
+screens: Makefile screens.cpp ../src/screens.cpp ../src/screens.h $(SCREEN_OBJS) $(CORE) $(OSC) $(MIS) $(wildcard ../core/*.h ../core/*/*.h $(O)/*/*.h)
 	$(CXX) $(CXXFLAGS) -I../src screens.cpp ../src/screens.cpp $(SCREEN_OBJS) $(CORE) $(OSC) $(MIS) -o $@
 
 clean:

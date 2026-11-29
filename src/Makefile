@@ -44,7 +44,7 @@ include $(CIRCLEHOME)/Rules.mk
 # by default (STDLIB_SUPPORT=1). Own flag set: Circle's include dirs are left out (addon/linux shadows errno.h)
 # and -ffreestanding / -nostdinc++ are dropped. No exceptions or RTTI. TEST: stmlib's portable code paths.
 ENGINE_FLAGS = $(ARCH) $(WARNINGS) -fsigned-char -g $(OPTIMIZE) \
-	-D__circle__=$(CIRCLEVER) -DRASPPI=$(RASPPI) -DTEST -DOSC440_SST_FILTERS -DSST_FILTER_POOL=80 \
+	-D__circle__=$(CIRCLEVER) -DRASPPI=$(RASPPI) -DTEST -DOSC440_SST_FILTERS -DSST_FILTER_POOL=80 -DSST_QUAD_POOL=16 \
 	-fno-exceptions -fno-rtti -fno-threadsafe-statics -fno-math-errno \
 	-fno-stack-protector -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=0 \
 	-std=gnu++20 -I ../core -I $(O) -I $(MI) \

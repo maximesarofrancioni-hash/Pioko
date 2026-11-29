@@ -33,9 +33,11 @@ int main(int argc, char **argv)
     {
         int before = synth::SstFilter::pool_used();
         for (int k = 0; k < 3; ++k) for (int i = 0; i < pyoko_scene_count(); ++i) pyoko_scene_load(i);
-        printf("filter units: %d of %d, %d after 21 scene loads\n", before, synth::SstFilter::pool_size(), synth::SstFilter::pool_used());
+        printf("filter units: %d of %d, %d after 21 scene loads; quads %d of %d\n", before, synth::SstFilter::pool_size(), synth::SstFilter::pool_used(), synth::SstQuad::pool_used(), synth::SstQuad::pool_size());
         if (argc > 3 && strcmp(argv[3], "lofi")) pyoko_scene_load(atoi(argv[3])); else if (argc > 3) pyoko_scene_lofi();
     }
+    if (getenv("OSC2DARK")) { fl_wave_sel(1); fl_wave_set(7, 40.f); fl_wave_set(8, 0.5f); fl_wave_sel(0); }
+    if (getenv("OSC2OFF")) { fl_wave_sel(1); fl_wave_cfg(4, 1.f); fl_wave_sel(0); }
     if (getenv("BASSOPEN")) { fl_trk_set(6, 12, 135.f); fl_trk_set(6, 14, 0.f); fl_trk_set(6, 18, 0.f); }
     const long frames = (long)(secs * sr);
     std::vector<int16_t> pcm;

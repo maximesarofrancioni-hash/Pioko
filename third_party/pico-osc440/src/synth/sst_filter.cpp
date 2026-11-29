@@ -137,4 +137,120 @@ void SstFilter::reset() {
   u.fn = fn;
 }
 
+// ---- four lanes
+namespace {
+struct QuadUnit {
+  sf::QuadFilterUnitState qfu;
+  float delay[4][kDelayLen];
+  sf::FilterCoefficientMaker<> coef[4];
+  sf::FilterUnitQFPtr fn = nullptr;
+};
+#ifndef SST_QUAD_POOL
+#define SST_QUAD_POOL 8    // 2 filters x 2 groups x 2 quads: one osc440 (Pyoko, with two: 16)
+#endif
+constexpr int kQuadPool = SST_QUAD_POOL;
+QuadUnit g_quads[kQuadPool];
+int g_quads_used = 0;
+
+inline float lane_of(const SIMD_M128& v, int lane) { alignas(16) float a[4]; SIMD_MM(store_ps)(a, v); return a[lane]; }
+inline void set_lane(SIMD_M128& v, int lane, float x) { alignas(16) float a[4]; SIMD_MM(store_ps)(a, v); a[lane] = x; v = SIMD_MM(load_ps)(a); }
+
+void clear_lane(QuadUnit& u, int lane) {
+  for (auto& r : u.qfu.R) set_lane(r, lane, 0.0f);
+  for (auto& c : u.qfu.C) set_lane(c, lane, 0.0f);
+  for (auto& c : u.qfu.dC) set_lane(c, lane, 0.0f);
+  std::memset(u.delay[lane], 0, sizeof(u.delay[lane]));
+  u.qfu.DB[lane] = u.delay[lane];
+  u.qfu.WP[lane] = 0;
+  u.qfu.active[lane] = static_cast<int>(0xffffffff);
+  u.coef[lane].Reset();
+  u.coef[lane].setSampleRateAndBlockSize(static_cast<float>(audio::kSampleRate), audio::kBlockSize);
+}
+void clear_quad(QuadUnit& u) {
+  std::memset(&u.qfu, 0, sizeof(u.qfu));   // (as SstFilter's units: sst's own sampleRate fields stay 0)
+  for (int l = 0; l < 4; ++l) clear_lane(u, l);
+}
+
+// a lane's state, saved while the lane sits out a block
+struct LaneState {
+  float C[sf::n_cm_coeffs], dC[sf::n_cm_coeffs], R[sf::n_filter_registers];
+};
+void save_lane(const QuadUnit& u, int lane, LaneState& s) {
+  for (int k = 0; k < sf::n_cm_coeffs; ++k) { s.C[k] = lane_of(u.qfu.C[k], lane); s.dC[k] = lane_of(u.qfu.dC[k], lane); }
+  for (int k = 0; k < sf::n_filter_registers; ++k) s.R[k] = lane_of(u.qfu.R[k], lane);
+}
+void restore_lane(QuadUnit& u, int lane, const LaneState& s) {
+  for (int k = 0; k < sf::n_cm_coeffs; ++k) { set_lane(u.qfu.C[k], lane, s.C[k]); set_lane(u.qfu.dC[k], lane, s.dC[k]); }
+  for (int k = 0; k < sf::n_filter_registers; ++k) set_lane(u.qfu.R[k], lane, s.R[k]);
+}
+}  // namespace
+
+int SstQuad::pool_used() { return g_quads_used; }
+int SstQuad::pool_size() { return kQuadPool; }
+
+SstQuad::SstQuad() {
+  if (g_quads_used < kQuadPool) {
+    unit_ = g_quads_used++;
+    clear_quad(g_quads[unit_]);
+  }
+}
+
+void SstQuad::set_model(int model) {
+  if (model < 0) model = 0;
+  if (model >= kNumModels) model = kNumModels - 1;
+  if (model == model_ || unit_ < 0) return;
+  model_ = model;
+  QuadUnit& u = g_quads[unit_];
+  clear_quad(u);
+  u.fn = sf::GetQFPtrFilterUnit(kModels[model].type, static_cast<sf::FilterSubType>(kModels[model].sub));
+}
+
+void SstQuad::set(int lane, float note, float resonance) {
+  if (unit_ < 0 || model_ < 0) return;
+  QuadUnit& u = g_quads[unit_];
+  float cut = note - 69.0f;   // sst: semitones from A440
+  cut = cut < -60.0f ? -60.0f : (cut > 66.0f ? 66.0f : cut);
+  resonance = resonance < 0.0f ? 0.0f : (resonance > 0.99f ? 0.99f : resonance);
+  u.coef[lane].MakeCoeffs(cut, resonance, kModels[model_].type, static_cast<sf::FilterSubType>(kModels[model_].sub),
+                          nullptr, false);
+  u.coef[lane].updateState(u.qfu, lane);
+}
+
+void SstQuad::reset_lane(int lane) {
+  if (unit_ < 0) return;
+  clear_lane(g_quads[unit_], lane);
+}
+
+void SstQuad::process_block(float* const x[4], size_t n) {
+  if (unit_ < 0 || model_ < 0) return;
+  QuadUnit& u = g_quads[unit_];
+  if (!u.fn) return;
+  bool any = false;
+  LaneState saved[4];
+  for (int l = 0; l < 4; ++l) {
+    if (x[l]) { any = true; continue; }
+    save_lane(u, l, saved[l]);           // sits out: its state comes back untouched
+    u.qfu.active[l] = 0;                 // (the comb's delay line and the OB-Xd's damping honour this)
+  }
+  if (any) {
+    const float gain = kModels[model_].gain;
+    alignas(16) float in[4], out[4];
+    for (size_t i = 0; i < n; ++i) {
+      for (int l = 0; l < 4; ++l) in[l] = x[l] ? x[l][i] : 0.0f;
+      SIMD_MM(store_ps)(out, u.fn(&u.qfu, SIMD_MM(load_ps)(in)));
+      for (int l = 0; l < 4; ++l)
+        if (x[l]) x[l][i] = out[l] * gain;
+    }
+  }
+  for (int l = 0; l < 4; ++l) {
+    if (!x[l]) {
+      restore_lane(u, l, saved[l]);
+      u.qfu.active[l] = static_cast<int>(0xffffffff);
+    } else if (!(std::fabs(x[l][n - 1]) < 1e4f)) {   // a lane that blew up starts again, as SstFilter's
+      clear_lane(u, l);
+      for (size_t i = 0; i < n; ++i) x[l][i] = 0.0f;
+    }
+  }
+}
+
 }  // namespace synth

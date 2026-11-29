@@ -158,6 +158,13 @@ The engine (`core/`, osc440 in `third_party/pico-osc440`, eurorack) is built hos
 `libm`, which Circle links by default (`STDLIB_SUPPORT=1`). `circle-config/Config.mk` raises Circle's
 `KERNEL_MAX_SIZE` to 32 MB for the engine's data; the build checks the kernel fits it.
 
+### CPU
+
+osc440's voices run their two sst filters four voices to a unit (`SstQuad`, one voice a lane of sst's SSE / NEON
+unit): the same output, the filters 2-4 times cheaper per voice when the units are full. What each of the 27 filter
+models costs, and what the scenes cost: [docs/filter-costs.md](docs/filter-costs.md). The kernel logs its DSP load
+every 10 s.
+
 ### Host preview
 
 ```sh

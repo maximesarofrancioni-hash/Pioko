@@ -1,0 +1,66 @@
+# What each sst-filters model costs
+
+Measured on the host (x86-64, SSE, one core) with `fbench` (see below): ns per sample per voice, the cutoff swept and
+resonance 0.4, best of three runs. "1 voice/unit" is how a filter runs alone (one lane of sst's four-wide unit used,
+as the VCF tracks do); "4 voices/unit" is how osc440's voices run since they are packed four to a unit (SstQuad).
+The Pi 4's Cortex-A72 runs the same code through NEON (simde): the ratios should hold, the absolute numbers will be
+several times larger.
+
+| #  | Model                                     | 1 voice/unit | x cheapest | 4 voices/unit |
+|----|-------------------------------------------|-------------:|-----------:|--------------:|
+| 4  | Vintage Ladder - Runge-Kutta              | 347.2 | 20.1 | 91.3 |
+| 21 | Tri-pole LLL (out 3)                      | 325.2 | 18.8 | 85.6 |
+| 22 | Tri-pole LHL (out 2)                      | 309.5 | 17.9 | 81.3 |
+| 5  | Vintage Ladder - Huovilainen (bass comp)  | 193.4 | 11.2 | 52.7 |
+| 20 | Cascade SVF LP driven                     |  75.9 |  4.4 | 23.8 |
+| 6  | Vintage Ladder - Huovilainen 2010         |  59.0 |  3.4 | 19.4 |
+| 24 | Resonance Warp LP - tanh x4               |  56.5 |  3.3 | 19.2 |
+| 17 | OB-Xd Xpander phaser 3                    |  55.3 |  3.2 | 21.4 |
+| 16 | OB-Xd Xpander HP2+LP1                     |  55.3 |  3.2 | 21.3 |
+| 15 | OB-Xd Xpander LP4                         |  55.1 |  3.2 | 21.4 |
+| 14 | OB-Xd 24 dB LP                            |  54.9 |  3.2 | 21.5 |
+| 8  | Diode Ladder 12 dB                        |  54.5 |  3.2 | 18.8 |
+| 7  | Diode Ladder 24 dB (TB-303-ish)           |  54.4 |  3.1 | 19.0 |
+| 11 | K35 HP (MS-20) heavy                      |  47.1 |  2.7 | 16.9 |
+| 23 | Cutoff Warp LP - OJD x3                   |  45.0 |  2.6 | 17.6 |
+| 10 | K35 LP (MS-20) extreme                    |  43.9 |  2.5 | 16.4 |
+| 9  | K35 LP (MS-20) moderate                   |  43.8 |  2.5 | 16.4 |
+| 13 | OB-Xd 12 dB BP                            |  34.9 |  2.0 | 13.3 |
+| 12 | OB-Xd 12 dB LP pushed (SEM-ish)           |  34.8 |  2.0 | 13.2 |
+| 3  | Legacy Ladder 24 dB                       |  33.3 |  1.9 | 13.7 |
+| 27 | Comb + 100%                               |  28.9 |  1.7 | 12.7 |
+| 2  | LP 24 dB driven                           |  24.6 |  1.4 | 12.4 |
+| 25 | BP 24 dB driven                           |  24.6 |  1.4 | 12.5 |
+| 26 | Notch 12 dB                               |  24.5 |  1.4 | 12.2 |
+| 1  | LP 12 dB (Vember SVF)                     |  23.7 |  1.4 | 10.6 |
+| 19 | Cytomic SVF BP                            |  19.4 |  1.1 | 10.3 |
+| 18 | Cytomic SVF LP                            |  17.3 |  1.0 |  9.3 |
+
+(# is the model's number on the page and the display, 1-based; the engine's index is # - 1.)
+
+The three outliers - the Runge-Kutta ladder and the two tri-poles - cost 18-20 times the Cytomic SVF; the Huovilainen
+"bass comp" ladder, filter 2 in most scenes, 11 times. Everything else is within 1-4.4 times the cheapest.
+
+Packed four to a unit the filters cost 2-4 times less per voice, but only when the four lanes are busy: a unit
+costs the same with one voice in it. In the scenes osc440's units run 1.75-2.75 voices on average (osc440's
+allocator spreads notes over its voices so released tails keep ringing).
+
+## In the scenes
+
+Callgrind, 6 s of rendering (instructions, all of `fl_render`):
+
+| Scene        | before packing | packed | filters before | filters packed |
+|--------------|---------------:|-------:|---------------:|---------------:|
+| Ambient      | 4.21 G | 3.39 G | 2.23 G | 1.38 G |
+| Lofi hip hop | 3.30 G | 2.81 G | 1.28 G | (not split) |
+
+Wall clock on the host, share of one core: Ambient 26 % -> 15 %, Lofi 12 % -> 8.5 %. The output is bit-identical to
+before in all seven scenes.
+
+## Reproducing
+
+```sh
+g++ -std=c++20 -O2 -fno-exceptions -DTEST -DOSC440_SST_FILTERS -msse4.1 -Icore -Ithird_party/pico-osc440/src \
+  -I$LIBS/sst-filters/include -I$LIBS/sst-basic-blocks/include -I$LIBS/simde \
+  host/fbench.cpp third_party/pico-osc440/src/synth/sst_filter.cpp -o fbench && ./fbench
+```

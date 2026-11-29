@@ -118,8 +118,7 @@ class TripleWaveGroup final : public VoiceGroup {
     Dadsr env[kEnvs];
     Lfo lfo[kLfos];
 #ifdef OSC440_SST_FILTERS
-    SstFilter f1, f2;
-    bool f1_bypassed = true;   // filter 1 fully open, as the SVF: skipped
+    bool f1_bypassed = true;   // filter 1 fully open, as the SVF: skipped (its filters: lanes of the group's quads)
 #else
     Svf svf;
     Ladder ladder;
@@ -136,11 +135,24 @@ class TripleWaveGroup final : public VoiceGroup {
   };
 
   void render_voice(Voice& v, Bus& out);
+#ifdef OSC440_SST_FILTERS
+  // The filters run four voices at a time (SstQuad, one voice a lane): a voice's block goes in three passes,
+  // its oscillators (prepare_voice), the group's filters, its VCA (finish_voice). Work holds it in between.
+  struct Work {
+    float mix[kN], filtered[kN], f2in[kN], wet[kN];
+    float cur[kOscs][kN], noise[kN];
+    float drive, amp, pan_l, pan_r;
+    bool svf_bypass, live;
+  };
+  void prepare_voice(Voice& v, Work& w, int index);
+  void finish_voice(Voice& v, Work& w, Bus& out);
+  void filter_voices();
+  Work work_[kVoices];
+  SstQuad q1_[kVoices / 4], q2_[kVoices / 4];   // filter 1 and filter 2 of voices 0-3, 4-7
+#endif
   void update_matrix_flags();
   void update_usage();
-#ifdef OSC440_SST_FILTERS
-  void f1_block(Voice& v, float* x, bool bypass);
-#else
+#ifndef OSC440_SST_FILTERS
   void svf_block(Voice& v, float* x, bool bypass);
 #endif
 
