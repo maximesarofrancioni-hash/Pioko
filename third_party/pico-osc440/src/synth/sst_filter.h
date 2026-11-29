@@ -11,6 +11,8 @@ class SstFilter {
  public:
   static int models();
   static const char* model_name(int model);
+  static int pool_used();                    // units taken so far; a filter made past pool_size() stays silent
+  static int pool_size();
 
   SstFilter();
   void set_model(int model);                 // resets the state when it changes

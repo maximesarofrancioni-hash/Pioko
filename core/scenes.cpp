@@ -42,6 +42,7 @@ void pyoko_load_preset(int i)
 void pyoko_scene_lofi()
 {
     fl_reset();
+    s_lanePreset[0] = s_lanePreset[1] = -1;   // osc440's defaults until a preset is loaded
     fl_set(4, 78.f);                          // tempo
     fl_set(7, (62.f - 50.f) / 50.f);          // swing 62%
     // track 1: the e-piano on the 9th chords, Euclid, 3 hits a bar
@@ -141,6 +142,7 @@ void Vinyl(bool on, int comp, int noise, int wow, float in, float out)
 void Start(float bpm, float swingPct, int prog)
 {
     fl_reset();
+    s_lanePreset[0] = s_lanePreset[1] = -1;
     fl_set(4, bpm); fl_set(7, Swing(swingPct));
     fl_wave_cfg(5, (float)prog);
     fl_trk_set(2, 0, 0.f);                  // the scene turns on what it uses
@@ -256,7 +258,7 @@ void Acid()
     fl_trk_set(6, 2, 2.f);                  // the shift register plays it
     fl_mod_set(0, 0, 16.f); fl_mod_set(0, 1, 0.12f); fl_mod_set(0, 2, 2.f); fl_mod_set(0, 3, 0.f); fl_mod_set(0, 4, 0.f);
     Vcf(6, 6, 17, 50.f, 0.78f, 135.f, 0.f, 40.f, 170.f, 1.6f, false);
-    fl_trk_set(6, 1, 0.45f);
+    fl_trk_set(6, 1, 0.6f);
     Vinyl(false, 64, 0, 0, 0.f, 0.f);
 }
 

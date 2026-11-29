@@ -4,6 +4,7 @@
 // engine's defaults.
 #include "engine.h"
 #include "scenes.h"
+#include "synth/sst_filter.h"
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -27,6 +28,15 @@ int main(int argc, char **argv)
     if (argc > 3 && !strcmp(argv[3], "lofi")) pyoko_scene_lofi();
     else if (argc > 3) { pyoko_scene_load(atoi(argv[3])); printf("scene: %s\n", pyoko_scene_name(atoi(argv[3]))); }
 
+    // every scene loaded 3 times: the filters must keep their pool units (fl_reset makes none)
+    if (getenv("POOLTEST"))
+    {
+        int before = synth::SstFilter::pool_used();
+        for (int k = 0; k < 3; ++k) for (int i = 0; i < pyoko_scene_count(); ++i) pyoko_scene_load(i);
+        printf("filter units: %d of %d, %d after 21 scene loads\n", before, synth::SstFilter::pool_size(), synth::SstFilter::pool_used());
+        if (argc > 3 && strcmp(argv[3], "lofi")) pyoko_scene_load(atoi(argv[3])); else if (argc > 3) pyoko_scene_lofi();
+    }
+    if (getenv("BASSOPEN")) { fl_trk_set(6, 12, 135.f); fl_trk_set(6, 14, 0.f); fl_trk_set(6, 18, 0.f); }
     const long frames = (long)(secs * sr);
     std::vector<int16_t> pcm;
     pcm.reserve(frames * 2 + 64);

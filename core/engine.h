@@ -49,6 +49,7 @@ void fl_vin_set(int key, float v);
 float fl_vin_gain();
 void fl_reset();
 float fl_get(int id);
+float fl_mod_get(int group, int key);
 void fl_wave_sel(int i);
 float fl_wave_cfg_get(int k);
 float fl_smp_get(int key);

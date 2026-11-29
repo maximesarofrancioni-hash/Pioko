@@ -59,7 +59,10 @@ struct Unit {
   sf::FilterCoefficientMaker<> coef;
   sf::FilterUnitQFPtr fn = nullptr;
 };
-constexpr int kPool = 64;   // 2 filters x 8 voices x 2 groups, with room
+#ifndef SST_FILTER_POOL
+#define SST_FILTER_POOL 64   // 2 filters x 8 voices x 2 groups (Pyoko, with two osc440s and four VCF tracks: 80)
+#endif
+constexpr int kPool = SST_FILTER_POOL;
 alignas(16) Unit g_pool[kPool];
 int g_used = 0;
 
@@ -76,6 +79,9 @@ void clear(Unit& u) {
 
 int SstFilter::models() { return kNumModels; }
 const char* SstFilter::model_name(int model) { return model >= 0 && model < kNumModels ? kModels[model].name : ""; }
+
+int SstFilter::pool_used() { return g_used; }
+int SstFilter::pool_size() { return kPool; }
 
 SstFilter::SstFilter() {
   if (g_used < kPool) {

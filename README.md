@@ -2,17 +2,36 @@
 
 (Some files keep their old filter-lab names.)
 
-A two-track groovebox: osc440's 3rd Wave-style voice and a slicing sampler, each through two
-[sst-filters](https://github.com/surge-synthesizer/sst-filters) models, sequenced by Euclidean patterns, Mutable
-Instruments Marbles or a shift register, modulated by Tides 2, through Beads. It runs as a bare-metal Pi 4 kernel
+A six-track groovebox: two osc440 3rd Wave-style voices, two slicing samplers, a drum machine (Mutable Instruments
+Plaits' drum models) and a mono bass, each through two [sst-filters](https://github.com/surge-synthesizer/sst-filters)
+models, sequenced by Euclidean patterns, Mutable Instruments Marbles or a shift register on the song's chords,
+modulated by Tides 2, through Beads and the SP-303 Vinyl Sim. Seven scenes set it all up in one go. It runs as a bare-metal Pi 4 kernel
 ([Circle](https://github.com/rsta2/circle)) into a PCM5102 DAC, and in the browser with a display and an effects
 page (see [Browser version](#browser-version)). Both run the same engine, `core/`.
 
 ```
-            SEQ (per track: Euclid | Marbles | shift register)
-Track 1:  OSC (osc440, 16 voices) -> VCF (2 sst filters) -> AMP (env 2) --+
-Track 2:  SAMPLER                 -> VCF (2 sst filters) -> AMP (att/dec) +-> FX: Beads -> Vinyl Sim
+            SEQ (per track: Euclid | Marbles | shift register), on the song's chords
+Track 1:  OSC (osc440, 16 voices)      -> VCF (2 sst filters, per voice) -> AMP (env 2) --+
+Track 2:  SAMPLER                      -> VCF (2 sst filters)            -> AMP (att/dec) |
+Track 3:  DRUMS (kick, snare, 2 hats)  -> VCF (2 sst filters)            -> level         +-> FX: Beads -> Vinyl Sim
+Track 4:  SAMPLER 2                    -> VCF (2 sst filters)            -> AMP (att/dec) |
+Track 5:  OSC 2 (osc440, 16 voices)    -> VCF (2 sst filters, per voice) -> AMP (env 2)   |
+Track 6:  BASS (saw/square + sub)      -> VCF (2 sst filters)            -> AMP (ADSR) ---+
 ```
+
+**Scenes** (`core/scenes.cpp`, the same on the Pi and the page): Lofi hip hop (78 BPM), Boom bap (90, an analog kit,
+the e-piano on jazzy 9ths, mallet chops on the shift register), Deep house (122, four on the floor, supersaw stabs,
+an octave bass), Dub techno (118, one chord stab thrown into Beads' echoes), Ambient (64, a pad drifting with Tides,
+glass bells and mallets on Marbles, a big Beads cloud), Trip hop (82, the break slowed down, a glass lead on the shift
+register), Acid (126, the bass on the shift register through a resonant diode ladder). Each starts from the engine's
+defaults; tracks a scene does not use stay off.
+
+**The tracks.** The drums are four Plaits voices (analog or synthetic kick and snare, two hi-hat models), each on its
+own Euclidean pattern; on Marbles T1 plays the kick, T2 the snare, T3 the hats, on the shift register its bits do.
+Sampler 2 has its own half of the sample memory; its demo is 16 mallet notes on A minor pentatonic, one per slice.
+The bass plays the chords' roots (root, octaves, root-fifth, arp) or notes from the shift register / Marbles. The
+chords are the song's: eight progressions (Am F C G, lofi, house, dub, ambient, trip hop, acid, boom bap) that every
+note track follows.
 
 ## The Pi 4 kernel
 
@@ -39,33 +58,38 @@ The Vinyl Sim is the SP-303's effects DSP program, decoded from its firmware, ru
 On GY-PCM5102 boards, connect SCK to GND and set the back jumpers:
 1L 2L 3H 4L.
 
-Optional buttons to GND: GPIO17 (pin 11) for track 1's next preset, and GPIO27 (pin 13) for play / pause.
+Optional buttons to GND: GPIO17 (pin 11) for the next scene, and GPIO27 (pin 13) for play / pause.
 
 UART: USB-serial adapter on GPIO14/15, 115200 baud.
 
 ### Keys (serial terminal)
 
 ```
-space      play / pause                 L        Lofi hip hop scene
+space      play / pause                 l / L    previous / next scene
 t / T      tempo -/+ 2 BPM              s / S    swing -/+ 2%
-1 / 2      edit track 1 (osc440) / 2 (sampler)
-i          status                       ?        help
+1 - 6      edit track 1 - 6             c        the next chord progression
+Tab        next screen (display)        i        status      ? help
 
 the edited track
+m          on / off
 q          sequencer: Euclid > Marbles > shift register
-z / x      hits -/+     , / .   steps -/+     v / b   rotate -/+   (its Euclidean pattern)
+z / x      hits -/+     , / .   steps -/+     v / b   rotate -/+   (its Euclidean pattern; the drums': the voice's)
 [ / ]      filter 1 model -/+           { / }    filter 2 model -/+
 f / F      filter 1 cutoff -/+ 3 st     g / G    filter 2 cutoff -/+ 3 st
 e / E      filter 1 resonance -/+       r / R    filter 2 resonance -/+
 p          series / parallel
 
-track 1, osc440                         track 2, the sampler
-n / N      next / previous preset       k        demo break
-c          Am F C G / 9th chords        w        resample 2 bars (from the next downbeat)
-y          chords / arp / bass          j / J    pitch -/+ 1 st
-o / O      octave -/+                   m        mute
+osc440 (tracks 1, 5)                    samplers (tracks 2, 4)
+n / N      next / previous preset       k        demo (track 2: the break, 4: the mallets)
+y          chords / arp / bass          w        resample 2 bars (from the next downbeat)
+o / O      octave -/+                   j / J    pitch -/+ 1 st
 
-Tab        next screen (display)
+drums (track 3)                         bass (track 6)
+a          the next voice               y        root / octaves / root-fifth / arp
+A          that voice on / off          o / O    octave -/+
+y          its model
+j / J      its tune -/+ 1 st
+
 B          Beads on / off               V        Vinyl Sim on / off
 h / H      Vinyl comp -/+ 8             u / U    Vinyl noise -/+ 8
 d / D      Vinyl wow -/+ 8              C        Vinyl compressor: firmware / reconstructed
@@ -98,8 +122,9 @@ connect). Or build it with ESP-IDF 5.5: `cd esp32 && idf.py set-target esp32s3 b
 `esp32/main/main.c`: `FLIP_180` if the picture is upside down, `USE_TE` (frames start on the panel's tearing-effect
 pulse), `BRIGHTNESS`.
 
-The screen follows the keys: the edited track's SEQ (osc440) or SAMPLER, FILTER for the filter keys, VINYL for the
-Vinyl Sim's, FX for Beads; **Tab** steps through SEQ, FILTER, FX, VINYL. `make -C host screens && ./host/screens DIR`
+The screen follows the keys: the edited track's own (SEQ for the osc440s, SAMPLER for the samplers, DRUMS, BASS),
+FILTER for the filter keys, VINYL for the Vinyl Sim's, FX for Beads; **Tab** steps through the track's screen,
+FILTER, FX, VINYL. `make -C host screens && ./host/screens DIR`
 draws them on a PC (PPM files) and checks the link.
 
 ### Build without a compiler (GitHub Actions)
@@ -137,7 +162,7 @@ The engine (`core/`, osc440 in `third_party/pico-osc440`, eurorack) is built hos
 
 ```sh
 make -C host                          # needs libs/ as above
-./host/render out.wav 16 lofi         # 16 s of the lofi scene; without "lofi", the engine's defaults
+./host/render out.wav 16 lofi         # 16 s of the lofi scene; a number for another scene (2: Deep house...)
 ```
 
 This renders the same engine at 44.1 kHz, as the Pi does, to a WAV file on your PC, to check a change before flashing.
@@ -174,25 +199,20 @@ taskbar.
 
 ## Browser version
 
-The browser version is a different instrument from the Pi kernel, laid out as a signal path in two tracks:
+The browser version runs the same engine as the Pi, with the display and every control on the page, laid out as the
+signal path above (six tracks into the FX).
 
-```
-            SEQ (per track: Euclid | Marbles | shift register)
-Track 1:  OSC (osc440, 16 voices) -> VCF (2 sst filters) -> AMP (env 2) --+
-Track 2:  SAMPLER                 -> VCF (2 sst filters) -> AMP (att/dec) +-> FX: Beads -> Vinyl Sim
-```
-
-Each track's VCF is two sst-filters models (any of the 27 the Pi kernel tours, `synth/sst_filter.cpp`) in series or
-parallel. On the osc track they sit in each osc440 voice (filter 1 in its SVF's place, filter 2 in its ladder's, with
-envelope 1, key tracking and the matrix); on the sampler track they filter its output, with their own filter
-envelope. Each track picks its sequencer: its own Euclidean pattern, Marbles (T1 / X1 and T3 / X3 play osc440, T2
-plays the sampler with X2 choosing the slice) or the shift register (notes for osc440, its low byte choosing the
-slice for the sampler). The FX page switches Beads and the Vinyl Sim on and off.
+Each track's VCF is two sst-filters models (any of 27, `synth/sst_filter.cpp`) in series or parallel. On the osc440
+tracks they sit in each voice (filter 1 in its SVF's place, filter 2 in its ladder's, with envelope 1, key tracking and
+the matrix); on the others they filter the track's output, with their own filter envelope. Each track picks its
+sequencer: its own Euclidean pattern, Marbles or the shift register (see [the tracks](#pyoko-ぴょこ)). The FX page
+switches Beads and the Vinyl Sim on and off. The header's Track switch (1-6) picks what SEQ, GEN, FILTER and ENV
+show: tracks 1 and 2 have their full pages; tracks 3-6 their own panels (the drums' voices, the bass, the second
+sampler, the second osc440's preset). SEQ holds the scene buttons and the song's chords: a scene loads in the engine
+and the page reads every value back.
 
 Page keys, left to right: SEQ (SEQ, MARBLES, SHIFT) | GEN (OSC, SAMPLER) | VCF (FILTER) | AMP (ENV) | MOD (TIDES,
-MATRIX) | FX. The header holds tempo, swing and the track the SEQ, FILTER and ENV pages show. SEQ's **Lofi hip hop**
-button sets up a whole sequence: 78 BPM, 62% swing, the e-piano on Fmaj9 Em9 Dm9 Cmaj9 through warm low passes, the
-demo break slowed by varispeed, the Vinyl Sim's noise and wow.
+MATRIX) | FX. The header holds tempo, swing and the track.
 
 The display is 150 x 112, shown at 4x on a 600 x 450 AMOLED. Its footer has two parameter lines: line 1 is what
 the four front panel encoders turn on the current page, line 2 the four encoders under the screen (the page maps eight

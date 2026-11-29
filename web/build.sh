@@ -25,8 +25,8 @@ OSRC="$O/dsp/buffer.cpp $O/dsp/interpolate.cpp $O/synth/saw_osc.cpp $O/synth/saw
       $O/engine/voice_allocator.cpp $O/engine/voice_engine.cpp"
 # the engine is ../core (shared with the Pi kernel); ../core before osc440: core/config/audio_config.h runs osc440 at 44.1 kHz instead of 48 kHz
 emcc -std=c++20 -O3 -msimd128 -msse4.1 -fno-exceptions -Wno-deprecated-enum-float-conversion \
-  -DTEST -DOSC440_SST_FILTERS -I. -I../core -I$O -I$E -I$L/sst-filters/include -I$L/sst-basic-blocks/include -I$L/simde \
-  platform.cpp ../core/engine.cpp ../core/wave_lane.cpp ../core/mods/mods.cpp ../core/sampler.cpp ../core/fx/vinyl.cpp ../core/chords.cpp ../core/drums.cpp ../core/bass.cpp $O/synth/sst_filter.cpp $OSRC $MSRC -o filterlab.wasm \
+  -DTEST -DOSC440_SST_FILTERS -DSST_FILTER_POOL=80 -I. -I../core -I$O -I$E -I$L/sst-filters/include -I$L/sst-basic-blocks/include -I$L/simde \
+  platform.cpp ../core/engine.cpp ../core/scenes.cpp ../core/wave_lane.cpp ../core/mods/mods.cpp ../core/sampler.cpp ../core/fx/vinyl.cpp ../core/chords.cpp ../core/drums.cpp ../core/bass.cpp $O/synth/sst_filter.cpp $OSRC $MSRC -o filterlab.wasm \
   --no-entry -sSTANDALONE_WASM -sTOTAL_STACK=262144 -sINITIAL_MEMORY=50331648
 # the display: 150 x 112, shown at 4x on the 600 x 450 AMOLED (600 x 448). A copy of board.h and gfx.c with that size.
 mkdir -p screen/gen

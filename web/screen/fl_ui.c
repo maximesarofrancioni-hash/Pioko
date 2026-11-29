@@ -468,7 +468,8 @@ static void scr_fx(void)
 static void scr_samp_amp(void)
 {
     char b[48];
-    snprintf(b, sizeof b, "SAMPLER  LVL %d%%  FENV %+d", M.sa_lvl, M.sa_fenv);
+    snprintf(b, sizeof b, "%s  LVL %d%%  FENV %+d", M.trk == 3 ? "DRUMS" : M.trk == 4 ? "SAMPLER 2" : M.trk == 6 ? "BASS" : "SAMPLER",
+             M.sa_lvl, M.sa_fenv);
     mod_head_text("AMP", b);
     float atk = M.sa_atk < 1 ? 1.f : (float)M.sa_atk, dec = (float)M.sa_dec, fdec = M.sa_fdec < 1 ? 1.f : (float)M.sa_fdec;
     float T_ = atk + (dec > 0.f ? dec : 400.f);

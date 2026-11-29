@@ -5,7 +5,7 @@
 LIBS_DIR ?= ../libs
 MI ?= ../libs/eurorack
 O = ../third_party/pico-osc440/src
-CXXFLAGS = -std=c++20 -O2 -fno-exceptions -DTEST -DOSC440_SST_FILTERS -Wno-deprecated-enum-float-conversion \
+CXXFLAGS = -std=c++20 -O2 -fno-exceptions -DTEST -DOSC440_SST_FILTERS -DSST_FILTER_POOL=80 -Wno-deprecated-enum-float-conversion \
 	-I../core -I$(O) -I$(MI) -I$(LIBS_DIR)/sst-filters/include -I$(LIBS_DIR)/sst-basic-blocks/include -I$(LIBS_DIR)/simde
 ifeq ($(shell uname -m),x86_64)
 CXXFLAGS += -msse4.1

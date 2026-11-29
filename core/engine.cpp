@@ -41,6 +41,13 @@ struct SmpTrack
     float level = 1.f;                 // drums, bass: linear
 };
 static SmpTrack trk, trk2, drumTrk, bassTrk;
+// back to the defaults in place (a new SmpTrack would take two more filter units from the pool)
+static void ResetTrack(SmpTrack &t)
+{
+    t.seq = 0; t.model[0] = 17; t.model[1] = 4; t.cut[0] = t.cut[1] = 135.f; t.res[0] = t.res[1] = 0.f;
+    t.parallel = false; t.drive = 1.f; t.envAmt = 0.f; t.envMs = 200.f; t.env = 0.f; t.lastTrig = 0; t.on = true; t.level = 1.f;
+    t.f[0].reset(); t.f[1].reset();
+}
 static Drums drums;
 static MonoBass bass;
 static int waveSel = 0, smpSel = 0;    // the instance the fl_wave_* / fl_smp_* calls address
@@ -69,12 +76,17 @@ static float outL[kBlock], outR[kBlock];
 API void fl_init(float sr)
 {
     sampleRate = sr;
-    clk = Clock(); wave.Init(0); wave2.Init(1); lastStep = -1; lastBar = -1;
+    // every setting back to its default (fl_reset: a scene starts from here), the objects kept: the filters keep
+    // their units in sst_filter.cpp's pool
+    clk = Clock(); wave = WaveLane(); wave2 = WaveLane(); wave.Init(0); wave2.Init(1); lastStep = -1; lastBar = -1;
+    shiftReg = mods::Shift(); marbles = mods::MarblesState(); tides = mods::TidesState(); beads = mods::BeadsState();
+    vin = decltype(vin)(); lastNoteOns = 0;
+    for (float &a : applied) a = 0.f;
+    smp = Sampler(); smp2 = Sampler();
     wave2.mute = true; wave2Quiet = ~0u; g_progression = 0;
-    drums.Init(sr); bass.Init(sr);
-    drumTrk = SmpTrack(); drumTrk.on = false;
-    bassTrk = SmpTrack(); bassTrk.on = false;
-    trk2 = SmpTrack();
+    drums.Init(sr); bass = MonoBass(); bass.Init(sr);
+    ResetTrack(trk); ResetTrack(trk2); ResetTrack(drumTrk); ResetTrack(bassTrk);
+    drumTrk.on = false; bassTrk.on = false;
     mods::MarblesInit(sr / kBlock);
     mods::TidesInit();
     mods::BeadsInit();
@@ -424,6 +436,27 @@ API void fl_mod_set(int group, int key, float v)
     case 4: if (key >= 0 && key < 4) tides.dest[key] = (int)v; break;
     case 5: if (key >= 0 && key < 4) tides.amount[key] = v; break;
     }
+}
+
+// read back what fl_mod_set set (the same groups and keys)
+API float fl_mod_get(int group, int key)
+{
+    switch (group)
+    {
+    case 0: { const float k[5] = {(float)shiftReg.length, shiftReg.change, (float)shiftReg.range, (float)shiftReg.scale, (float)shiftReg.gateMode};
+              return key >= 0 && key < 5 ? k[key] : 0.f; }
+    case 1: { const float k[11] = {(float)marbles.model, (float)marbles.rateIndex, marbles.bias, marbles.jitter, marbles.dejaVu,
+                                   (float)marbles.length, marbles.spread, marbles.xbias, marbles.steps, (float)marbles.scale, (float)marbles.range};
+              return key >= 0 && key < 11 ? k[key] : 0.f; }
+    case 2: { const float k[7] = {tides.rateHz, tides.shape, tides.slope, tides.smooth, tides.shift, (float)tides.rampMode, (float)tides.outputMode};
+              return key >= 0 && key < 7 ? k[key] : 0.f; }
+    case 3: { const float k[12] = {beads.on ? 1.f : 0.f, beads.time, beads.size, beads.shape, beads.pitch, beads.density, beads.feedback,
+                                   beads.dryWet, beads.reverb, beads.freeze ? 1.f : 0.f, (float)beads.quality, (float)beads.seed};
+              return key >= 0 && key < 12 ? k[key] : 0.f; }
+    case 4: return key >= 0 && key < 4 ? (float)tides.dest[key] : 0.f;
+    case 5: return key >= 0 && key < 4 ? tides.amount[key] : 0.f;
+    }
+    return 0.f;
 }
 
 // [0] register, [1] length, [2..17] last 16 shift notes, [18..20] Marbles t1-t3, [21..23] X1-X3 volts,
