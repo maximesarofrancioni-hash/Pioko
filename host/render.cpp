@@ -1,6 +1,7 @@
 // Host test: renders Pyoko's engine (core/) to a WAV file and times it, at 44.1 kHz like the Pi 4 kernel.
-//   render out.wav [seconds] [lofi]
-// "lofi" starts from the Lofi hip hop scene; without it, the engine's defaults.
+//   render out.wav [seconds] [lofi | SCENE]
+// "lofi" or a scene's number (scenes.h: 0 Lofi hip hop, 1 Boom bap, ...) starts from that scene; without it, the
+// engine's defaults.
 #include "engine.h"
 #include "scenes.h"
 #include <chrono>
@@ -24,6 +25,7 @@ int main(int argc, char **argv)
     const int sr = 44100;   // core/config/audio_config.h
     fl_init((float)sr);
     if (argc > 3 && !strcmp(argv[3], "lofi")) pyoko_scene_lofi();
+    else if (argc > 3) { pyoko_scene_load(atoi(argv[3])); printf("scene: %s\n", pyoko_scene_name(atoi(argv[3]))); }
 
     const long frames = (long)(secs * sr);
     std::vector<int16_t> pcm;

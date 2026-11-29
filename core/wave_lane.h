@@ -1,6 +1,6 @@
-// wave_lane.h - osc440's 3rd Wave-style voice engine (TripleWaveGroup x 2 groups = 16 voices,
-// unmodified osc440 sources) played by a sixth Euclidean lane of filter-lab.
-// Web build only: the Pi kernel keeps filter-lab alone (osc440 has its own Pi port in pi-synth).
+// wave_lane.h - an osc440 track: osc440's 3rd Wave-style voice engine (TripleWaveGroup x 2 groups = 16 voices,
+// unmodified osc440 sources) played on the song's chords (chords.h) by its Euclidean lane, or by the shift
+// register / Marbles. Two instances (slots 0 and 1): tracks 1 and 5.
 #pragma once
 #include <cstdint>
 
@@ -9,7 +9,7 @@ class WaveLane
   public:
     enum Mode { kChord = 0, kArp = 1, kBass = 2, kShift = 3, kMarbles = 4 };   // 3, 4: notes come from outside
 
-    void Init();
+    void Init(int slot = 0);
     // Restores every parameter to osc440's default, then applies (id, value) pairs.
     void LoadPreset(const float *pairs, int count);
     void SetParam(uint16_t id, float v);
@@ -40,7 +40,6 @@ class WaveLane
     bool mute = false;
     int steps = 16, hits = 4, rotate = 0;
     int lastChord = 0;       // index in the progression, for the display
-    int progression = 0;     // 0: Am F C G triads, 1: lofi Fmaj9 Em9 Dm9 Cmaj9
     int notesHeld = 0;
 
   private:
@@ -49,4 +48,5 @@ class WaveLane
     Held m_held[24];
     int m_nHeld = 0;
     int m_arp = 0;
+    int m_slot = 0;
 };

@@ -2,6 +2,7 @@
 #include "scenes.h"
 #include "engine.h"
 #include "presets.generated.h"
+#include "chords.h"
 
 #include <cstring>
 
@@ -17,6 +18,13 @@ int pyoko_preset_find(const char *group, const char *name)
     return -1;
 }
 
+void pyoko_load_preset_lane(int lane, int i)
+{
+    fl_wave_sel(lane);
+    pyoko_load_preset(i);
+    fl_wave_sel(0);
+}
+
 void pyoko_load_preset(int i)
 {
     if (i < 0 || i >= kNumPresets) return;
@@ -29,6 +37,7 @@ void pyoko_load_preset(int i)
 
 void pyoko_scene_lofi()
 {
+    fl_reset();
     fl_set(4, 78.f);                          // tempo
     fl_set(7, (62.f - 50.f) / 50.f);          // swing 62%
     // track 1: the e-piano on the 9th chords, Euclid, 3 hits a bar
@@ -60,3 +69,200 @@ void pyoko_scene_lofi()
     fl_vin_set(6, 0.f); fl_vin_set(1, 64.f); fl_vin_set(2, 48.f); fl_vin_set(3, 40.f);
     fl_vin_set(4, -6.f); fl_vin_set(5, -6.f); fl_vin_set(0, 1.f);
 }
+
+// ---------------------------------------------------------------- the other scenes
+namespace {
+float Swing(float pct) { return (pct - 50.f) / 50.f; }
+// an osc440 track: preset, style (0 chords, 1 arp, 2 bass, 3 shift register, 4 Marbles), its lane, gate, volume
+void Osc(int lane, const char *group, const char *name, int mode, int oct, int steps, int hits, int rot, float gate, float volDb)
+{
+    pyoko_load_preset_lane(lane, pyoko_preset_find(group, name));
+    fl_wave_sel(lane);
+    fl_wave_cfg(0, (float)mode); fl_wave_cfg(1, (float)oct); fl_wave_euclid(steps, hits, rot);
+    fl_wave_cfg(2, gate); fl_wave_cfg(3, volDb); fl_wave_cfg(4, 0.f);
+    fl_wave_sel(0);
+}
+// its two filters in the voice: models, cutoffs, resonances, env 1 amounts, drive, routing
+void OscVcf(int lane, int m1, int m2, float c1, float r1, float e1, float c2, float r2, float e2, float drive, bool par)
+{
+    fl_wave_sel(lane);
+    fl_wave_set(20, (float)m1); fl_wave_set(21, (float)m2);
+    fl_wave_set(2, c1); fl_wave_set(3, r1); fl_wave_set(6, e1);
+    fl_wave_set(7, c2); fl_wave_set(8, r2); fl_wave_set(11, e2); fl_wave_set(9, drive);
+    fl_wave_set(12, par ? 1.f : 0.f);
+    fl_wave_sel(0);
+}
+// a VCF track (2, 3, 4, 6)
+void Vcf(int t, int m1, int m2, float c1, float r1, float c2, float r2, float envSt, float envMs, float drive, bool par)
+{
+    fl_trk_set(t, 10, (float)m1); fl_trk_set(t, 11, (float)m2);
+    fl_trk_set(t, 12, c1); fl_trk_set(t, 14, r1); fl_trk_set(t, 13, c2); fl_trk_set(t, 15, r2);
+    fl_trk_set(t, 18, envSt); fl_trk_set(t, 19, envMs); fl_trk_set(t, 17, drive); fl_trk_set(t, 16, par ? 1.f : 0.f);
+}
+// a drum voice: model, note, tone, decay, extra, level, pattern
+void Drum(int v, int model, float note, float tone, float decay, float extra, float level, int steps, int hits, int rot)
+{
+    const float k[10] = {(float)model, note, tone, decay, extra, level, 1.f, (float)steps, (float)hits, (float)rot};
+    for (int i = 0; i < 10; ++i) fl_drum_set(v, i, k[i]);
+}
+void DrumOff(int v) { fl_drum_set(v, 6, 0.f); }
+// the bass: wave, sub, glide, attack, decay, sustain, release, gate, octave, pattern, lane
+void Bass(float wave, float sub, float glide, float a, float d, float s, float r, float gate, int oct, int pattern,
+          int steps, int hits, int rot)
+{
+    const float k[13] = {wave, sub, glide, a, d, s, r, gate, (float)oct, (float)pattern, (float)steps, (float)hits, (float)rot};
+    for (int i = 0; i < 13; ++i) fl_trk_set(6, 20 + i, k[i]);
+    fl_trk_set(6, 0, 1.f);
+}
+// the samplers: demo (0 break, 1 mallet notes), pitch, varispeed or keep time, level, lane
+void Smp(int which, int demo, float pitch, bool vari, float level, int steps, int hits, int rot)
+{
+    fl_smp_sel(which);
+    fl_smp_demo_kind(demo);
+    fl_smp_set(10, 1.f); fl_smp_set(6, 1.f); fl_smp_set(16, 1.f); fl_smp_set(15, vari ? 0.f : 1.f);
+    fl_smp_set(8, 0.f); fl_smp_set(2, pitch); fl_smp_set(3, level);
+    fl_smp_set(11, (float)steps); fl_smp_set(12, (float)hits); fl_smp_set(13, (float)rot);
+    fl_smp_sel(0);
+}
+void Beads(float time, float size, float density, float feedback, float wet, float reverb)
+{
+    fl_mod_set(3, 1, time); fl_mod_set(3, 2, size); fl_mod_set(3, 5, density); fl_mod_set(3, 6, feedback);
+    fl_mod_set(3, 7, wet); fl_mod_set(3, 8, reverb); fl_mod_set(3, 0, 1.f);
+}
+void Vinyl(bool on, int comp, int noise, int wow, float in, float out)
+{
+    fl_vin_set(6, 0.f); fl_vin_set(1, (float)comp); fl_vin_set(2, (float)noise); fl_vin_set(3, (float)wow);
+    fl_vin_set(4, in); fl_vin_set(5, out); fl_vin_set(0, on ? 1.f : 0.f);
+}
+void Start(float bpm, float swingPct, int prog)
+{
+    fl_reset();
+    fl_set(4, bpm); fl_set(7, Swing(swingPct));
+    fl_wave_cfg(5, (float)prog);
+    fl_trk_set(2, 0, 0.f);                  // the scene turns on what it uses
+    fl_wave_sel(0); fl_wave_cfg(4, 1.f);
+}
+
+// 90 BPM, swung: an analog kit (kick on 1, the and of 2, the and of 3; snare on 2 and 4), the e-piano on jazzy
+// 9th chords, the mallet sample chopped by the shift register, a round bass under the kick
+void BoomBap()
+{
+    Start(90.f, 58.f, chords::kBoomBap);
+    Osc(0, "bedroom_pop", "e-piano", 0, 0, 16, 2, 0, 7.f, 3.f);
+    OscVcf(0, 17, 4, 96.f, 0.1f, 6.f, 90.f, 0.1f, 8.f, 1.1f, false);
+    fl_trk_set(3, 0, 1.f); fl_trk_set(3, 1, 0.9f);
+    Drum(0, 0, 33.f, 0.4f, 0.55f, 0.25f, 1.f, 16, 3, 0);
+    Drum(1, 0, 52.f, 0.55f, 0.5f, 0.75f, 0.75f, 16, 2, 4);
+    Drum(2, 0, 68.f, 0.6f, 0.15f, 0.55f, 0.3f, 16, 8, 0);
+    DrumOff(3);
+    Vcf(3, 17, 4, 120.f, 0.f, 135.f, 0.f, 0.f, 200.f, 1.f, false);
+    Bass(0.15f, 0.5f, 0.f, 3.f, 380.f, 0.35f, 80.f, 2.5f, 1, 0, 16, 3, 0);
+    Vcf(6, 17, 4, 66.f, 0.15f, 135.f, 0.f, 12.f, 140.f, 1.f, false);
+    Smp(1, 1, 0.f, false, 0.35f, 16, 5, 2);
+    fl_trk_set(4, 2, 2.f);                  // the mallet chops on the shift register
+    fl_mod_set(0, 0, 8.f); fl_mod_set(0, 1, 0.1f); fl_mod_set(0, 4, 0.f);
+    Vcf(4, 17, 4, 105.f, 0.1f, 135.f, 0.f, 0.f, 200.f, 1.f, false);
+    Vinyl(true, 70, 40, 25, -9.f, -6.f);
+}
+
+// 122 BPM: four on the floor, a synthetic clap on 2 and 4, open hats on the off-beats, supersaw chord stabs on the
+// off-beats through a low pass with an envelope, the bass in octaves on the off-beats
+void DeepHouse()
+{
+    Start(122.f, 54.f, chords::kHouse);
+    Osc(0, "supersaw_ring_house", "chords", 0, 0, 16, 3, 2, 0.8f, 0.f);
+    OscVcf(0, 17, 4, 88.f, 0.25f, 30.f, 135.f, 0.f, 0.f, 1.f, false);
+    fl_trk_set(3, 0, 1.f); fl_trk_set(3, 1, 0.9f);
+    Drum(0, 0, 34.f, 0.5f, 0.45f, 0.35f, 1.f, 16, 4, 0);
+    Drum(1, 1, 60.f, 0.7f, 0.35f, 0.85f, 0.6f, 16, 2, 4);
+    Drum(2, 0, 70.f, 0.7f, 0.12f, 0.6f, 0.25f, 16, 16, 0);
+    Drum(3, 1, 70.f, 0.65f, 0.55f, 0.6f, 0.35f, 16, 4, 2);
+    Vcf(3, 17, 4, 135.f, 0.f, 135.f, 0.f, 0.f, 200.f, 1.f, false);
+    Bass(0.0f, 0.3f, 0.f, 2.f, 180.f, 0.2f, 40.f, 1.f, 1, 1, 16, 4, 2);
+    Vcf(6, 4, 17, 64.f, 0.3f, 135.f, 0.f, 24.f, 120.f, 1.3f, false);
+    fl_trk_set(6, 1, 0.8f);
+}
+
+// 118 BPM: one chord stab, mostly Cm9, short and dark, thrown into Beads' long echoes and reverb; kick and off-beat
+// hats, a sub bass
+void DubTechno()
+{
+    Start(118.f, 50.f, chords::kDub);
+    Osc(0, "night_drive", "poly", 0, 0, 16, 3, 3, 0.5f, 0.f);
+    OscVcf(0, 17, 4, 78.f, 0.35f, 24.f, 100.f, 0.15f, 0.f, 1.2f, false);
+    fl_trk_set(3, 0, 1.f); fl_trk_set(3, 1, 0.85f);
+    Drum(0, 1, 33.f, 0.35f, 0.6f, 0.2f, 1.f, 16, 4, 0);
+    DrumOff(1);
+    Drum(2, 1, 72.f, 0.55f, 0.18f, 0.7f, 0.3f, 16, 4, 2);
+    Drum(3, 0, 70.f, 0.5f, 0.4f, 0.6f, 0.12f, 16, 2, 6);
+    Vcf(3, 17, 4, 125.f, 0.f, 135.f, 0.f, 0.f, 200.f, 1.f, false);
+    Bass(0.f, 0.8f, 0.f, 4.f, 500.f, 0.6f, 100.f, 3.f, 0, 0, 16, 4, 0);
+    Vcf(6, 17, 4, 58.f, 0.f, 135.f, 0.f, 0.f, 200.f, 1.f, false);
+    Beads(0.65f, 0.55f, 0.35f, 0.7f, 0.5f, 0.55f);
+    Vinyl(true, 50, 24, 10, -6.f, -6.f);
+}
+
+// 64 BPM: a slow pad, one chord a bar, its cutoff drifting with Tides; the glass bells on Marbles; the mallet notes
+// picked by Marbles; Beads as a big cloud. No drums.
+void Ambient()
+{
+    Start(64.f, 50.f, chords::kAmbient);
+    Osc(0, "wavetable_drift", "pad", 0, 0, 16, 1, 0, 15.f, 20.f);
+    Osc(1, "wavetable_drift", "glass", 4, 1, 16, 4, 0, 3.f, 12.f);
+    fl_mod_set(1, 1, 1.f); fl_mod_set(1, 0, 1.f); fl_mod_set(1, 4, 0.6f);   // Marbles: /2, clusters, deja vu
+    fl_mod_set(2, 0, 0.04f); fl_mod_set(2, 5, 1.f);                         // Tides: 0.04 Hz, looping
+    fl_mod_set(4, 0, 4.f); fl_mod_set(5, 0, 0.35f);                         // out 1 -> filter 2 cutoff
+    Smp(1, 1, 12.f, false, 0.8f, 16, 4, 0);
+    fl_trk_set(4, 2, 1.f);
+    Vcf(4, 17, 4, 135.f, 0.f, 135.f, 0.f, 0.f, 200.f, 1.f, false);
+    Beads(0.55f, 0.8f, 0.6f, 0.55f, 0.55f, 0.75f);
+    Vinyl(false, 64, 0, 0, 0.f, 0.f);
+}
+
+// 82 BPM: the break slowed down, a dark poly on minor chords, a glass lead on the shift register, a deep bass,
+// the Vinyl Sim's noise and wow
+void TripHop()
+{
+    Start(82.f, 56.f, chords::kTripHop);
+    Osc(0, "night_drive", "poly", 0, 0, 16, 2, 0, 8.f, -2.f);
+    OscVcf(0, 17, 4, 84.f, 0.2f, 12.f, 92.f, 0.15f, 6.f, 1.2f, false);
+    Osc(1, "wavetable_drift", "glass", 3, 0, 16, 5, 1, 2.f, -8.f);
+    fl_mod_set(0, 0, 8.f); fl_mod_set(0, 1, 0.08f); fl_mod_set(0, 3, 1.f);   // shift: 8 steps, minor
+    Smp(0, 0, -5.f, true, 0.45f, 16, 16, 0);
+    Vcf(2, 17, 4, 100.f, 0.1f, 135.f, 0.f, 0.f, 200.f, 1.f, false);
+    Bass(0.2f, 0.6f, 40.f, 3.f, 400.f, 0.5f, 120.f, 3.f, 1, 2, 16, 3, 0);
+    Vcf(6, 17, 4, 62.f, 0.2f, 135.f, 0.f, 10.f, 200.f, 1.f, false);
+    Vinyl(true, 80, 64, 50, -9.f, -6.f);
+}
+
+// 126 BPM: an acid line - the bass on the shift register through a resonant diode ladder with a snappy envelope and
+// glide - over a 909-ish kit, an acid stab now and then
+void Acid()
+{
+    Start(126.f, 52.f, chords::kAcid);
+    Osc(0, "acid_line", "stab", 0, 0, 16, 2, 6, 0.5f, -6.f);
+    fl_trk_set(3, 0, 1.f); fl_trk_set(3, 1, 0.85f);
+    Drum(0, 0, 35.f, 0.55f, 0.4f, 0.45f, 1.f, 16, 4, 0);
+    Drum(1, 1, 58.f, 0.65f, 0.3f, 0.8f, 0.55f, 16, 2, 4);
+    Drum(2, 0, 72.f, 0.75f, 0.1f, 0.6f, 0.25f, 16, 8, 2);
+    Drum(3, 0, 72.f, 0.7f, 0.5f, 0.6f, 0.2f, 16, 2, 6);
+    Vcf(3, 17, 4, 135.f, 0.f, 135.f, 0.f, 0.f, 200.f, 1.f, false);
+    Bass(0.f, 0.f, 70.f, 1.f, 220.f, 0.25f, 50.f, 0.7f, 1, 0, 16, 11, 0);
+    fl_trk_set(6, 2, 2.f);                  // the shift register plays it
+    fl_mod_set(0, 0, 16.f); fl_mod_set(0, 1, 0.12f); fl_mod_set(0, 2, 2.f); fl_mod_set(0, 3, 0.f); fl_mod_set(0, 4, 0.f);
+    Vcf(6, 6, 17, 50.f, 0.78f, 135.f, 0.f, 40.f, 170.f, 1.6f, false);
+    fl_trk_set(6, 1, 0.7f);
+    Vinyl(false, 64, 0, 0, 0.f, 0.f);
+}
+
+struct Scene { const char *name; void (*fn)(); };
+const Scene kScenes[] = {
+    {"Lofi hip hop", pyoko_scene_lofi}, {"Boom bap", BoomBap}, {"Deep house", DeepHouse}, {"Dub techno", DubTechno},
+    {"Ambient", Ambient}, {"Trip hop", TripHop}, {"Acid", Acid},
+};
+const int kNumScenes = sizeof kScenes / sizeof kScenes[0];
+}   // namespace
+
+int pyoko_scene_count() { return kNumScenes; }
+const char *pyoko_scene_name(int i) { return i >= 0 && i < kNumScenes ? kScenes[i].name : ""; }
+void pyoko_scene_load(int i) { if (i >= 0 && i < kNumScenes) kScenes[i].fn(); }

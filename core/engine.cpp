@@ -1,10 +1,16 @@
-// Pyoko's engine: two tracks (osc440's voice with two sst-filters models per voice; the sampler through its own
-// two) sequenced by their Euclidean patterns, Marbles or the shift register, Tides modulating, Beads on the mix, all
-// on one 16th-note clock. Its C API (engine.h) is the WebAssembly exports of the browser build and what the Pi 4
+// Pyoko's engine: six tracks, each a generator -> VCF -> AMP sequenced by its Euclidean pattern, Marbles or the
+// shift register, on one 16th-note clock and the song's chords (chords.h):
+//   1 osc440 (two sst-filters models per voice)   2 the sampler   3 drums (Plaits' models)
+//   4 a second sampler   5 a second osc440   6 a mono bass
+// (tracks 2, 3, 4 and 6 through a VCF of two sst-filters models), Tides modulating, Beads and the Vinyl Sim on the
+// mix. Tracks 3 to 6 start off: with them off the engine sounds exactly as the two-track one did. Its C API (engine.h) is the WebAssembly exports of the browser build and what the Pi 4
 // kernel and the host renderer call. The platform supplies the sampler's memory (pyoko_sample_ram()).
 #include "engine.h"
 #include "wave_lane.h"
 #include "sampler.h"
+#include "drums.h"
+#include "bass.h"
+#include "chords.h"
 #include "mods/mods.h"
 #include "synth/sst_filter.h"
 #include "fx/vinyl.h"
@@ -16,10 +22,10 @@ static constexpr int kBlock = FL_BLOCK;   // frames per fl_render()
 // swing: each pair of 16ths lasts two 16ths, the first (1 + swing) of one, the second (1 - swing); 0 = straight,
 // 1/3 = triplet
 static struct Clock { float bpm = 120.f, swing = 0.f; int step = 0, bar = 0; double toNext = 0.0; } clk;
-static Sampler smp;
-// The sampler track: its sequencer and its VCF (two sst-filters models, as the osc440 voice has). Each filter is
-// left out while fully open with no resonance (the defaults), so the sampler alone sounds as before.
-static struct SmpTrack
+static Sampler smp, smp2;
+// A track's sequencer, VCF (two sst-filters models, as the osc440 voice has) and level: the samplers', the drums',
+// the bass's. Each filter is left out while fully open with no resonance (the defaults).
+struct SmpTrack
 {
     int seq = 0;                       // 0 its Euclidean lane, 1 Marbles (t2 hits, X2 picks the slice), 2 shift register
     synth::SstFilter f[2];
@@ -31,10 +37,17 @@ static struct SmpTrack
     float envAmt = 0.f, envMs = 200.f; // filter envelope: semitones, decay; restarts on every hit
     float env = 0.f;
     unsigned lastTrig = 0;
-} trk;
+    bool on = true;                    // drums, bass: the track plays (the samplers have their own `on`)
+    float level = 1.f;                 // drums, bass: linear
+};
+static SmpTrack trk, trk2, drumTrk, bassTrk;
+static Drums drums;
+static MonoBass bass;
+static int waveSel = 0, smpSel = 0;    // the instance the fl_wave_* / fl_smp_* calls address
 static float smpInfo[32];
 static uint8_t smpOv[256];
-static WaveLane wave;
+static WaveLane wave, wave2;
+static unsigned wave2Quiet = 0;       // blocks since track 5 was muted (its tails still render)
 static float wbuf[512];
 static float waveL[kBlock], waveR[kBlock];   // the wave lane alone, for its spectrum
 static int lastStep = -1, lastBar = -1;
@@ -56,15 +69,26 @@ static float outL[kBlock], outR[kBlock];
 API void fl_init(float sr)
 {
     sampleRate = sr;
-    clk = Clock(); wave.Init(); lastStep = -1; lastBar = -1;
+    clk = Clock(); wave.Init(0); wave2.Init(1); lastStep = -1; lastBar = -1;
+    wave2.mute = true; wave2Quiet = ~0u; g_progression = 0;
+    drums.Init(sr); bass.Init(sr);
+    drumTrk = SmpTrack(); drumTrk.on = false;
+    bassTrk = SmpTrack(); bassTrk.on = false;
+    trk2 = SmpTrack();
     mods::MarblesInit(sr / kBlock);
     mods::TidesInit();
     mods::BeadsInit();
     vinyl.Init();
     int frames = 0;
     float *ram = pyoko_sample_ram(&frames);
-    smp.Init(ram, frames, sr); smp.MakeDemo();
+    // the platform's sample memory: half for each sampler
+    int half = frames / 2;
+    smp.Init(ram, half, sr); smp.MakeDemo();
+    smp2.Init(ram + half, frames - half, sr); smp2.MakeKeysDemo(); smp2.on = false;
 }
+
+// everything back to its defaults (a scene starts from here)
+API void fl_reset() { fl_init(sampleRate); }
 
 // Tides destinations: osc440 parameter id (or -1 for the others) and the range of a full-scale output
 struct Dest { int id; float range; };
@@ -77,6 +101,38 @@ static const Dest kDest[] = {
     {-1, 0.5f}, {-1, 0.5f}, {-1, 12.f}, {-1, 0.5f},    // 9-12 Beads time, size, pitch (semitones), density
 };
 static const int kNumDest = sizeof(kDest) / sizeof(kDest[0]);
+// a track's VCF on its mono buffer (kBlock frames); `trigs` restarts its filter envelope when it changes
+static void RunVcf(SmpTrack &t, float *buf, unsigned trigs)
+{
+    if (trigs != t.lastTrig) { t.lastTrig = trigs; t.env = 1.f; }
+    const float envK = std::exp(-(float)kBlock / (t.envMs * 0.001f * sampleRate));
+    const int H = (int)audio::kBlockSize;          // the filters ramp over osc440's block
+    for (int o = 0; o < kBlock; o += H)
+    {
+        bool open[2];
+        for (int j = 0; j < 2; ++j)
+        {
+            open[j] = t.cut[j] >= 134.99f && t.res[j] == 0.f && t.envAmt == 0.f;
+            t.f[j].set_model(t.model[j]);
+            if (!open[j]) t.f[j].set(t.cut[j] + t.envAmt * t.env, t.res[j]);
+        }
+        float *x = buf + o, y[audio::kBlockSize];
+        if (t.parallel)
+        {
+            for (int i = 0; i < H; ++i) y[i] = x[i] * t.drive;
+            if (!open[0]) t.f[0].process_block(x, H);
+            if (!open[1]) t.f[1].process_block(y, H);
+            for (int i = 0; i < H; ++i) x[i] = 0.5f * (x[i] + y[i]);
+        }
+        else
+        {
+            if (!open[0]) t.f[0].process_block(x, H);
+            if (!open[1]) { for (int i = 0; i < H; ++i) x[i] *= t.drive; t.f[1].process_block(x, H); }
+        }
+    }
+    t.env *= envK;
+}
+
 API void fl_render()
 {
     for (int i = 0; i < kBlock; ++i) outL[i] = outR[i] = 0.f;
@@ -98,7 +154,15 @@ API void fl_render()
         wave.Tick(step, bar, sp16);
         smp.external = trk.seq != 0;
         smp.Tick(step, bar, sp16);
-        if (wave.mode == WaveLane::kShift || trk.seq == 2)
+        // the new tracks, on their own lanes
+        if (!wave2.mute) wave2.Tick(step, bar, sp16);
+        smp2.external = trk2.seq != 0;
+        smp2.Tick(step, bar, sp16);
+        if (drumTrk.on && drumTrk.seq == 0) drums.Tick(step);
+        if (bassTrk.on && bassTrk.seq == 0) bass.Tick(step, bar, sp16);
+        const bool shiftNew = (!wave2.mute && wave2.mode == WaveLane::kShift) || (smp2.on && trk2.seq == 2) ||
+                              (drumTrk.on && drumTrk.seq == 2) || (bassTrk.on && bassTrk.seq == 2);
+        if (wave.mode == WaveLane::kShift || trk.seq == 2 || shiftNew)
         {
             // the register advances on every 16th (once, whichever tracks it plays); the gate mode decides which
             // steps play: each track's Euclidean hits, bit 0, or every 16th
@@ -108,6 +172,23 @@ API void fl_render()
                 wave.ExternalNote(45 + 12 * wave.octave + n - 12, step % 4 == 0 ? 0.95f : 0.8f, wave.gate * sp16);
             if (trk.seq == 2 && smp.on && (shiftReg.gateMode == 0 ? smp.Hit(step) : (shiftReg.gateMode == 1 ? bit0 : true)))
                 smp.Trigger((shiftReg.reg & 0xff) * smp.NumSlices() / 256);   // the register's low byte picks the slice
+            if (shiftNew)
+            {
+                auto gate = [&](bool hit) { return shiftReg.gateMode == 0 ? hit : (shiftReg.gateMode == 1 ? bit0 : true); };
+                if (!wave2.mute && wave2.mode == WaveLane::kShift && gate(wave2.Hit(step)))
+                    wave2.ExternalNote(45 + 12 * wave2.octave + n - 12, step % 4 == 0 ? 0.95f : 0.8f, wave2.gate * sp16);
+                if (smp2.on && trk2.seq == 2 && gate(smp2.Hit(step)))
+                    smp2.Trigger(((shiftReg.reg >> 8) & 0xff) * smp2.NumSlices() / 256);   // the next byte for this one
+                if (drumTrk.on && drumTrk.seq == 2)     // the register's bits: kick bit 0, snare 3, hats 1 and 6
+                {
+                    static const int kBit[Drums::kVoices] = {0, 3, 1, 6};
+                    for (int v = 0; v < Drums::kVoices; ++v)
+                        if (drums.v[v].on && (shiftReg.reg >> kBit[v] & 1) && (shiftReg.gateMode != 0 || drums.Hit(v, step)))
+                            drums.Trigger(v, step % 4 == 0 ? 0.9f : 0.6f);
+                }
+                if (bassTrk.on && bassTrk.seq == 2 && gate(bass.Hit(step)))
+                    bass.Note(33 + 12 * bass.octave + n, step % 4 == 0 ? 1.f : 0.8f, bass.gate * sp16);
+            }
         }
         tick = true;
     }
@@ -120,13 +201,34 @@ API void fl_render()
             if (marbles.rise[c])
                 wave.ExternalNote(45 + 12 * wave.octave + (int)std::lround(marbles.x[c] * 12.f), c ? 0.75f : 0.9f, wave.gate * sp16);
     }
-    if (trk.seq == 1 && smp.on && marbles.rise[1])          // t2 plays the sampler, X2 picks the slice
-    {
+    // X in 0..1 of its range
+    auto unitX = [](int c) {
         static const float kLo[3] = {0.f, 0.f, -5.f}, kHi[3] = {2.f, 5.f, 5.f};   // the X range, volts
         int r = marbles.range < 0 ? 0 : (marbles.range > 2 ? 2 : marbles.range);
-        float u = (marbles.x[1] - kLo[r]) / (kHi[r] - kLo[r]);
-        u = u < 0.f ? 0.f : (u > 0.999f ? 0.999f : u);
-        smp.Trigger((int)(u * smp.NumSlices()));
+        float u = (marbles.x[c] - kLo[r]) / (kHi[r] - kLo[r]);
+        return u < 0.f ? 0.f : (u > 0.999f ? 0.999f : u);
+    };
+    if (trk.seq == 1 && smp.on && marbles.rise[1])          // t2 plays the sampler, X2 picks the slice
+        smp.Trigger((int)(unitX(1) * smp.NumSlices()));
+    // the new tracks: osc440 2 on t3 / X3, sampler 2 on t3 (X3 the slice), the bass on t1 / X1, the drums on all three
+    {
+        double sp16 = sampleRate * 60.0 / clk.bpm / 4.0;
+        if (!wave2.mute && wave2.mode == WaveLane::kMarbles && marbles.rise[2])
+            wave2.ExternalNote(45 + 12 * wave2.octave + (int)std::lround(marbles.x[2] * 12.f), 0.8f, wave2.gate * sp16);
+        if (trk2.seq == 1 && smp2.on && marbles.rise[2])
+            smp2.Trigger((int)(unitX(2) * smp2.NumSlices()));
+        if (bassTrk.on && bassTrk.seq == 1 && marbles.rise[0])
+            bass.Note(33 + 12 * bass.octave + (int)std::lround(marbles.x[0] * 12.f), 0.9f, bass.gate * sp16);
+        if (drumTrk.on && drumTrk.seq == 1)
+        {
+            if (marbles.rise[0] && drums.v[Drums::kKick].on) drums.Trigger(Drums::kKick, 0.9f);
+            if (marbles.rise[1] && drums.v[Drums::kSnare].on) drums.Trigger(Drums::kSnare, 0.7f);
+            if (marbles.rise[2])                // X3 high: the open hat
+            {
+                int h = unitX(2) > 0.75f ? Drums::kOpen : Drums::kClosed;
+                if (drums.v[h].on) drums.Trigger(h, 0.6f);
+            }
+        }
     }
     // Tides, every block: the wave lane's notes are its gate (for AD / AR)
     mods::TidesStep(tides, sampleRate / kBlock, wave.notesHeld > 0);
@@ -141,40 +243,45 @@ API void fl_render()
     for (int i = 0; i < kBlock; ++i) waveL[i] = waveR[i] = 0.f;
     wave.Render(waveL, waveR, kBlock);
     for (int i = 0; i < kBlock; ++i) { outL[i] += waveL[i]; outR[i] += waveR[i]; }
-    // the sampler: resamples the filter lab + wave lane mix, then plays into it (before Beads and the Vinyl Sim)
+    // track 5, the second osc440 (rendered while it plays, and for 4 s of tails after it is muted)
+    if (!wave2.mute) wave2Quiet = 0;
+    else if (wave2Quiet != ~0u) ++wave2Quiet;
+    if (wave2Quiet < (unsigned)(4.f * sampleRate / kBlock))
+        wave2.Render(outL, outR, kBlock);
+    // track 3, the drums, and track 6, the bass: mono -> VCF -> level
+    static float mono[kBlock];
+    if (drumTrk.on)
+    {
+        for (int i = 0; i < kBlock; ++i) mono[i] = 0.f;
+        drums.Render(mono, kBlock);
+        RunVcf(drumTrk, mono, drums.AllTriggers());
+        for (int i = 0; i < kBlock; ++i) { outL[i] += mono[i] * drumTrk.level; outR[i] += mono[i] * drumTrk.level; }
+    }
+    if (bassTrk.on)
+    {
+        for (int i = 0; i < kBlock; ++i) mono[i] = 0.f;
+        bass.Render(mono, kBlock);
+        RunVcf(bassTrk, mono, bass.Triggers());
+        for (int i = 0; i < kBlock; ++i) { outL[i] += mono[i] * bassTrk.level; outR[i] += mono[i] * bassTrk.level; }
+    }
+    // track 4, the second sampler: resamples the mix so far, then plays into it
+    smp2.Capture(outL, outR, kBlock);
+    if (smp2.on || smp2.VoicePos(0) >= 0.f || smp2.VoicePos(1) >= 0.f || smp2.VoicePos(2) >= 0.f || smp2.VoicePos(3) >= 0.f)
+    {
+        static float sL[kBlock], sR[kBlock];
+        for (int i = 0; i < kBlock; ++i) sL[i] = sR[i] = 0.f;
+        smp2.Render(sL, sR, kBlock);
+        RunVcf(trk2, sL, smp2.Triggers());
+        for (int i = 0; i < kBlock; ++i) { outL[i] += sL[i]; outR[i] += sL[i]; }
+    }
+    // track 2, the sampler: resamples the mix, then plays into it (before Beads and the Vinyl Sim)
     smp.Capture(outL, outR, kBlock);
     {
-        // the sampler track: sample (with its attack / decay, the AMP) -> VCF -> into the mix
+        // sample (with its attack / decay, the AMP) -> VCF -> into the mix
         static float sL[kBlock], sR[kBlock];
         for (int i = 0; i < kBlock; ++i) sL[i] = sR[i] = 0.f;
         smp.Render(sL, sR, kBlock);
-        if (smp.Triggers() != trk.lastTrig) { trk.lastTrig = smp.Triggers(); trk.env = 1.f; }
-        const float envK = std::exp(-(float)kBlock / (trk.envMs * 0.001f * sampleRate));
-        const int H = (int)audio::kBlockSize;          // the filters ramp over osc440's block
-        for (int o = 0; o < kBlock; o += H)
-        {
-            bool open[2];
-            for (int j = 0; j < 2; ++j)
-            {
-                open[j] = trk.cut[j] >= 134.99f && trk.res[j] == 0.f && trk.envAmt == 0.f;
-                trk.f[j].set_model(trk.model[j]);
-                if (!open[j]) trk.f[j].set(trk.cut[j] + trk.envAmt * trk.env, trk.res[j]);
-            }
-            float *x = sL + o, y[audio::kBlockSize];
-            if (trk.parallel)
-            {
-                for (int i = 0; i < H; ++i) y[i] = x[i] * trk.drive;
-                if (!open[0]) trk.f[0].process_block(x, H);
-                if (!open[1]) trk.f[1].process_block(y, H);
-                for (int i = 0; i < H; ++i) x[i] = 0.5f * (x[i] + y[i]);
-            }
-            else
-            {
-                if (!open[0]) trk.f[0].process_block(x, H);
-                if (!open[1]) { for (int i = 0; i < H; ++i) x[i] *= trk.drive; trk.f[1].process_block(x, H); }
-            }
-        }
-        trk.env *= envK;
+        RunVcf(trk, sL, smp.Triggers());
         for (int i = 0; i < kBlock; ++i) { outL[i] += sL[i]; outR[i] += sL[i]; }
     }
     // Beads on the mix, before the Vinyl Sim
@@ -235,28 +342,30 @@ API void fl_set(int id, float v)
 API int fl_step() { return clk.step; }
 API int fl_bar() { return clk.bar; }
 
-// ---- osc440 wave lane
+// ---- the osc440 tracks: fl_wave_sel picks which one the fl_wave_* calls address (0 track 1, 1 track 5)
+static WaveLane &W() { return waveSel ? wave2 : wave; }
+API void fl_wave_sel(int i) { waveSel = i ? 1 : 0; }
 API float *fl_wbuf() { return wbuf; }
-API void fl_wave_preset(int count) { wave.LoadPreset(wbuf, count > 256 ? 256 : count); }
-API void fl_wave_set(int id, float v) { wave.SetParam((uint16_t)id, v); }
-API float fl_wave_get(int id) { return wave.Param((uint16_t)id); }
+API void fl_wave_preset(int count) { W().LoadPreset(wbuf, count > 256 ? 256 : count); }
+API void fl_wave_set(int id, float v) { W().SetParam((uint16_t)id, v); }
+API float fl_wave_get(int id) { return W().Param((uint16_t)id); }
 API void fl_wave_cfg(int k, float v)
 {
     switch (k)
     {
-    case 0: wave.mode = (int)v; break;
-    case 1: wave.octave = (int)v; break;
-    case 2: wave.gate = v; break;
-    case 3: wave.volume = std::pow(10.f, v / 20.f); break;
-    case 4: wave.mute = v > 0.5f; if (wave.mute) wave.AllNotesOff(); break;
-    case 5: wave.progression = (int)v; break;
+    case 0: W().mode = (int)v; break;
+    case 1: W().octave = (int)v; break;
+    case 2: W().gate = v; break;
+    case 3: W().volume = std::pow(10.f, v / 20.f); break;
+    case 4: W().mute = v > 0.5f; if (W().mute) W().AllNotesOff(); break;
+    case 5: g_progression = (int)v; break;   // the song's: every track follows it
     }
 }
-API void fl_wave_euclid(int n, int k, int r) { wave.steps = n; wave.hits = k; wave.rotate = r; }
-API float *fl_wave_points(int table, float pos) { return (float *)wave.WavePoints(table, pos); }
-API int fl_wave_chord() { return wave.lastChord; }
-API int fl_wave_held() { return wave.notesHeld; }
-API float *fl_wave_live() { return (float *)wave.Live(); }
+API void fl_wave_euclid(int n, int k, int r) { W().steps = n; W().hits = k; W().rotate = r; }
+API float *fl_wave_points(int table, float pos) { return (float *)W().WavePoints(table, pos); }
+API int fl_wave_chord() { return W().lastChord; }
+API int fl_wave_held() { return W().notesHeld; }
+API float *fl_wave_live() { return (float *)W().Live(); }
 API float *fl_wleft() { return waveL; }
 API float *fl_wright() { return waveR; }
 
@@ -309,47 +418,154 @@ API float *fl_mod_info()
     return modInfo;
 }
 
-// ---- sampler
+// ---- the samplers: fl_smp_sel picks which one the fl_smp_* calls address (0 track 2, 1 track 4)
+static Sampler &S() { return smpSel ? smp2 : smp; }
+static SmpTrack &ST() { return smpSel ? trk2 : trk; }
+API void fl_smp_sel(int i) { smpSel = i ? 1 : 0; }
 // keys: 0 start, 1 end, 2 pitch, 3 level, 4 attack ms, 5 decay ms, 6 mode, 7 slices, 8 order, 9 reverse, 10 on,
 //       11 steps, 12 hits, 13 rotate, 14 fine (cents), 15 pitch mode, 16 auto slices, 17 sensitivity
 API void fl_smp_set(int key, float v)
 {
     switch (key)
     {
-    case 0: smp.start = v; break; case 1: smp.end = v; break; case 2: smp.pitch = v; break; case 3: smp.level = v; break;
-    case 4: smp.attackMs = v; break; case 5: smp.decayMs = v; break; case 6: smp.mode = (int)v; break;
-    case 7: smp.slices = (int)v; break; case 8: smp.order = (int)v; break; case 9: smp.reverse = v > 0.5f; break;
-    case 10: smp.on = v > 0.5f; break; case 11: smp.steps = (int)v; break; case 12: smp.hits = (int)v; break;
-    case 13: smp.rotate = (int)v; break;
-    case 14: smp.fine = v; break; case 15: smp.pitchMode = (int)v; break;
-    case 16: smp.autoSlice = v > 0.5f; break; case 17: smp.sens = v; break;
+    case 0: S().start = v; break; case 1: S().end = v; break; case 2: S().pitch = v; break; case 3: S().level = v; break;
+    case 4: S().attackMs = v; break; case 5: S().decayMs = v; break; case 6: S().mode = (int)v; break;
+    case 7: S().slices = (int)v; break; case 8: S().order = (int)v; break; case 9: S().reverse = v > 0.5f; break;
+    case 10: S().on = v > 0.5f; break; case 11: S().steps = (int)v; break; case 12: S().hits = (int)v; break;
+    case 13: S().rotate = (int)v; break;
+    case 14: S().fine = v; break; case 15: S().pitchMode = (int)v; break;
+    case 16: S().autoSlice = v > 0.5f; break; case 17: S().sens = v; break;
     // the sampler track: sequencer, VCF
-    case 20: trk.seq = (int)v; break;
-    case 21: case 22: trk.model[key - 21] = (int)v; break;
-    case 23: case 24: trk.cut[key - 23] = v; break;
-    case 25: case 26: trk.res[key - 25] = v; break;
-    case 27: trk.parallel = v > 0.5f; break;
-    case 28: trk.drive = v; break;
-    case 29: trk.envAmt = v; break;
-    case 30: trk.envMs = v < 1.f ? 1.f : v; break;
+    case 20: ST().seq = (int)v; break;
+    case 21: case 22: ST().model[key - 21] = (int)v; break;
+    case 23: case 24: ST().cut[key - 23] = v; break;
+    case 25: case 26: ST().res[key - 25] = v; break;
+    case 27: ST().parallel = v > 0.5f; break;
+    case 28: ST().drive = v; break;
+    case 29: ST().envAmt = v; break;
+    case 30: ST().envMs = v < 1.f ? 1.f : v; break;
     }
-    smp.Update();
+    S().Update();
 }
-API float *fl_smp_ram() { return smp.Ram(); }
-API int fl_smp_cap() { return smp.Capacity(); }
-API void fl_smp_loaded(int frames) { smp.SetLength(frames); }
-API void fl_smp_demo() { smp.MakeDemo(); }
-API void fl_smp_arm(int bars) { smp.Arm(bars); }
-API void fl_smp_trigger(int slice) { smp.Trigger(slice); }
+API float *fl_smp_ram() { return S().Ram(); }
+API int fl_smp_cap() { return S().Capacity(); }
+API void fl_smp_loaded(int frames) { S().SetLength(frames); }
+API void fl_smp_demo() { if (smpSel) smp2.MakeKeysDemo(); else smp.MakeDemo(); }
+// 0 the drum break, 1 the mallet notes
+API void fl_smp_demo_kind(int k) { if (k) S().MakeKeysDemo(); else S().MakeDemo(); }
+API void fl_smp_arm(int bars) { S().Arm(bars); }
+API void fl_smp_trigger(int slice) { S().Trigger(slice); }
 // [0..3] voice positions (0..1, -1 idle), [4] last slice, [5] rec state, [6] rec progress, [7] length (frames),
 // [8] triggers, [9] 1 when a recording just finished, [10] slices n, [11..11+n] slice edges (0..1)
 API float *fl_smp_info()
 {
-    for (int v = 0; v < 4; ++v) smpInfo[v] = smp.VoicePos(v);
-    smpInfo[4] = (float)smp.LastSlice(); smpInfo[5] = (float)smp.RecState(); smpInfo[6] = smp.RecProgress();
-    smpInfo[7] = (float)smp.Length(); smpInfo[8] = (float)smp.Triggers(); smpInfo[9] = smp.TakeRecorded() ? 1.f : 0.f;
-    int n = smp.NumSlices(); smpInfo[10] = (float)n;
-    for (int i = 0; i <= n; ++i) smpInfo[11 + i] = smp.Length() ? (float)smp.SliceStart(i) / smp.Length() : 0.f;
+    for (int v = 0; v < 4; ++v) smpInfo[v] = S().VoicePos(v);
+    smpInfo[4] = (float)S().LastSlice(); smpInfo[5] = (float)S().RecState(); smpInfo[6] = S().RecProgress();
+    smpInfo[7] = (float)S().Length(); smpInfo[8] = (float)S().Triggers(); smpInfo[9] = S().TakeRecorded() ? 1.f : 0.f;
+    int n = S().NumSlices(); smpInfo[10] = (float)n;
+    for (int i = 0; i <= n; ++i) smpInfo[11 + i] = S().Length() ? (float)S().SliceStart(i) / S().Length() : 0.f;
     return smpInfo;
 }
-API uint8_t *fl_smp_overview(int cols) { if (cols > 256) cols = 256; smp.Overview(smpOv, cols); return smpOv; }
+API uint8_t *fl_smp_overview(int cols) { if (cols > 256) cols = 256; S().Overview(smpOv, cols); return smpOv; }
+
+// ---- the drum track (3) and the mono bass (6)
+// drum voice 0 kick, 1 snare, 2 closed hat, 3 open hat; keys: 0 model, 1 note, 2 tone, 3 decay, 4 extra, 5 level,
+// 6 on, 7 steps, 8 hits, 9 rotate
+API void fl_drum_set(int voice, int key, float v)
+{
+    if (voice < 0 || voice >= Drums::kVoices) return;
+    Drums::Voice &d = drums.v[voice];
+    switch (key)
+    {
+    case 0: d.model = (int)v; break; case 1: d.note = v; break; case 2: d.tone = v; break; case 3: d.decay = v; break;
+    case 4: d.extra = v; break; case 5: d.level = v; break; case 6: d.on = v > 0.5f; break;
+    case 7: d.steps = (int)v; break; case 8: d.hits = (int)v; break; case 9: d.rot = (int)v; break;
+    }
+}
+API float fl_drum_get(int voice, int key)
+{
+    if (voice < 0 || voice >= Drums::kVoices) return 0.f;
+    const Drums::Voice &d = drums.v[voice];
+    const float k[10] = {(float)d.model, d.note, d.tone, d.decay, d.extra, d.level, d.on ? 1.f : 0.f, (float)d.steps,
+                         (float)d.hits, (float)d.rot};
+    return key >= 0 && key < 10 ? k[key] : 0.f;
+}
+API void fl_drum_trigger(int voice) { drums.Trigger(voice, 0.8f); }
+
+// tracks with a VCF: 2 the sampler, 3 the drums, 4 the second sampler, 6 the bass. Keys: 0 on, 1 level (linear),
+// 2 sequencer (0 its Euclid, 1 Marbles, 2 shift register), 10 / 11 filter models, 12 / 13 cutoffs (MIDI notes),
+// 14 / 15 resonances, 16 parallel, 17 drive, 18 filter envelope (semitones), 19 its decay (ms).
+// The bass: 20 wave, 21 sub, 22 glide ms, 23 attack ms, 24 decay ms, 25 sustain, 26 release ms, 27 gate (16ths),
+// 28 octave, 29 pattern (0 root, 1 octaves, 2 root-fifth, 3 arp), 30 steps, 31 hits, 32 rotate.
+static SmpTrack *TrackOf(int t) { return t == 2 ? &trk : t == 3 ? &drumTrk : t == 4 ? &trk2 : t == 6 ? &bassTrk : nullptr; }
+API void fl_trk_set(int t, int key, float v)
+{
+    SmpTrack *p = TrackOf(t);
+    if (!p) return;
+    SmpTrack &k = *p;
+    switch (key)
+    {
+    case 0: if (t == 2) smp.on = v > 0.5f; else if (t == 4) smp2.on = v > 0.5f; else k.on = v > 0.5f; break;
+    case 1: if (t == 2) smp.level = v; else if (t == 4) smp2.level = v; else k.level = v; break;
+    case 2: k.seq = (int)v; break;
+    case 10: case 11: k.model[key - 10] = (int)v; break;
+    case 12: case 13: k.cut[key - 12] = v; break;
+    case 14: case 15: k.res[key - 14] = v; break;
+    case 16: k.parallel = v > 0.5f; break;
+    case 17: k.drive = v; break;
+    case 18: k.envAmt = v; break;
+    case 19: k.envMs = v < 1.f ? 1.f : v; break;
+    }
+    if (t == 6)
+        switch (key)
+        {
+        case 20: bass.wave = v; break; case 21: bass.sub = v; break; case 22: bass.glideMs = v; break;
+        case 23: bass.attackMs = v; break; case 24: bass.decayMs = v; break; case 25: bass.sustain = v; break;
+        case 26: bass.releaseMs = v; break; case 27: bass.gate = v; break; case 28: bass.octave = (int)v; break;
+        case 29: bass.pattern = (int)v; break; case 30: bass.steps = (int)v; break; case 31: bass.hits = (int)v; break;
+        case 32: bass.rot = (int)v; break;
+        }
+    if (t == 2 || t == 4) (t == 2 ? smp : smp2).Update();
+}
+API float fl_trk_get(int t, int key)
+{
+    SmpTrack *p = TrackOf(t);
+    if (!p) return 0.f;
+    const SmpTrack &k = *p;
+    switch (key)
+    {
+    case 0: return t == 2 ? smp.on : t == 4 ? smp2.on : k.on;
+    case 1: return t == 2 ? smp.level : t == 4 ? smp2.level : k.level;
+    case 2: return (float)k.seq;
+    case 10: case 11: return (float)k.model[key - 10];
+    case 12: case 13: return k.cut[key - 12];
+    case 14: case 15: return k.res[key - 14];
+    case 16: return k.parallel ? 1.f : 0.f;
+    case 17: return k.drive;
+    case 18: return k.envAmt;
+    case 19: return k.envMs;
+    }
+    if (t == 6)
+    {
+        const float b[13] = {bass.wave, bass.sub, bass.glideMs, bass.attackMs, bass.decayMs, bass.sustain, bass.releaseMs,
+                             bass.gate, (float)bass.octave, (float)bass.pattern, (float)bass.steps, (float)bass.hits,
+                             (float)bass.rot};
+        if (key >= 20 && key <= 32) return b[key - 20];
+    }
+    return 0.f;
+}
+// live state for the page and the display: [0..3] drum voice triggers, [4] bass triggers, [5] the bass's note
+// (-1 none), [6] 1 while it sounds, [7] track 5's held notes, [8] track 5's chord, [9] the second sampler's
+// triggers, [10] its last slice, [11] the progression
+static float trkInfo[16];
+API float *fl_trk_info()
+{
+    for (int v = 0; v < Drums::kVoices; ++v) trkInfo[v] = (float)drums.Triggers(v);
+    trkInfo[4] = (float)bass.Triggers(); trkInfo[5] = (float)bass.CurrentNote(); trkInfo[6] = bass.Sounding() ? 1.f : 0.f;
+    trkInfo[7] = (float)wave2.notesHeld; trkInfo[8] = (float)wave2.lastChord;
+    trkInfo[9] = (float)smp2.Triggers(); trkInfo[10] = (float)smp2.LastSlice(); trkInfo[11] = (float)g_progression;
+    return trkInfo;
+}
+API int fl_num_progressions() { return chords::kCount; }
+API const char *fl_progression_name(int p) { return chords::Name(p); }
+API const char *fl_chord_name(int p, int i) { return chords::ChordName(p, i); }

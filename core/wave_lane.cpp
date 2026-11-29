@@ -1,5 +1,6 @@
 // wave_lane.cpp - see wave_lane.h
 #include "wave_lane.h"
+#include "chords.h"
 
 #include <cmath>
 #include <cstring>
@@ -20,52 +21,49 @@
 
 namespace
 {
-synth::TripleWaveGroup g_core0, g_core1;
-engine::VoiceEngine *g_engine = nullptr;
-alignas(16) char g_engineMem[sizeof(engine::VoiceEngine)];
-synth::Bus g_b0, g_b1;
-float g_defaults[synth::TripleWaveGroup::kParamCount];
-float g_base[synth::TripleWaveGroup::kParamCount];   // values set by the user/preset (modulation adds to these)
-float g_points[128];
-
-// One chord per bar, four bars: the chord's notes (MIDI, around A3) and its bass note (Chord mode plays it under the
-// chord, Bass mode an octave lower).
-struct Chord { int n[4]; int count; int bass; };
-const Chord kProgs[2][4] = {
-    // A minor: Am F C G triads, the bass an octave under the root
-    {{{57, 60, 64}, 3, 45}, {{53, 57, 60}, 3, 41}, {{55, 60, 64}, 3, 43}, {{55, 59, 62}, 3, 43}},
-    // lofi: Fmaj9 Em9 Dm9 Cmaj9, rootless four-note voicings over the root (a descending iv-iii-ii-I in C)
-    {{{57, 60, 64, 67}, 4, 41}, {{55, 59, 62, 66}, 4, 40}, {{53, 57, 60, 64}, 4, 38}, {{52, 55, 59, 62}, 4, 36}},
+// one osc440 (two TripleWaveGroup cores = 16 voices) per wave lane; the engine has two
+struct Impl
+{
+    synth::TripleWaveGroup core0, core1;
+    engine::VoiceEngine *engine = nullptr;
+    alignas(16) char engineMem[sizeof(engine::VoiceEngine)];
+    synth::Bus b0, b1;
+    float defaults[synth::TripleWaveGroup::kParamCount];
+    float base[synth::TripleWaveGroup::kParamCount];   // values set by the user/preset (modulation adds to these)
 };
+Impl g_impl[2];
+float g_points[128];
 const int kArpOrder[8] = {0, 1, 2, 1, 0, 2, 1, 2};
 } // namespace
+#define I (g_impl[m_slot])
 
-void WaveLane::Init()
+void WaveLane::Init(int slot)
 {
-    g_engine = new (g_engineMem) engine::VoiceEngine(g_core0, g_core1);
+    m_slot = slot & 1;
+    I.engine = new (I.engineMem) engine::VoiceEngine(I.core0, I.core1);
     for (uint16_t id = 0; id < synth::TripleWaveGroup::kParamCount; ++id)
-        g_base[id] = g_defaults[id] = g_core0.param(id);
+        I.base[id] = I.defaults[id] = I.core0.param(id);
     m_nHeld = 0;
 }
 
 void WaveLane::SetParam(uint16_t id, float v)
 {
-    if (g_engine && id < synth::TripleWaveGroup::kParamCount)
+    if (I.engine && id < synth::TripleWaveGroup::kParamCount)
     {
-        g_base[id] = v;
-        g_engine->set_param(id, v);
+        I.base[id] = v;
+        I.engine->set_param(id, v);
     }
 }
 
 void WaveLane::ModParam(uint16_t id, float offset)
 {
-    if (g_engine && id < synth::TripleWaveGroup::kParamCount)
-        g_engine->set_param(id, g_base[id] + offset);
+    if (I.engine && id < synth::TripleWaveGroup::kParamCount)
+        I.engine->set_param(id, I.base[id] + offset);
 }
 
 void WaveLane::ExternalNote(int note, float vel, double gateSamples)
 {
-    if (!g_engine || mute)
+    if (!I.engine || mute)
         return;
     const int first = m_nHeld;
     NoteOn(note, vel);
@@ -75,14 +73,14 @@ void WaveLane::ExternalNote(int note, float vel, double gateSamples)
     notesHeld = m_nHeld;
 }
 
-float WaveLane::Param(uint16_t id) const { return id < synth::TripleWaveGroup::kParamCount ? g_base[id] : 0.f; }
+float WaveLane::Param(uint16_t id) const { return id < synth::TripleWaveGroup::kParamCount ? I.base[id] : 0.f; }
 
 void WaveLane::LoadPreset(const float *pairs, int count)
 {
     AllNotesOff();
     // only the ids osc440 defines (gaps between the blocks keep their zero)
     float target[synth::TripleWaveGroup::kParamCount];
-    std::memcpy(target, g_defaults, sizeof target);
+    std::memcpy(target, I.defaults, sizeof target);
     for (int i = 0; i < count; ++i)
     {
         int id = (int)pairs[2 * i];
@@ -91,9 +89,9 @@ void WaveLane::LoadPreset(const float *pairs, int count)
     }
     for (uint16_t id = 0; id < synth::TripleWaveGroup::kParamCount; ++id)
     {
-        g_base[id] = target[id];
-        if (target[id] != g_core0.param(id) || target[id] != g_core1.param(id))
-            g_engine->set_param(id, target[id]);
+        I.base[id] = target[id];
+        if (target[id] != I.core0.param(id) || target[id] != I.core1.param(id))
+            I.engine->set_param(id, target[id]);
     }
 }
 
@@ -112,26 +110,26 @@ void WaveLane::NoteOn(int note, float vel)
     for (int i = 0; i < m_nHeld; ++i)       // retrigger: release the old one first
         if (m_held[i].note == note)
         {
-            g_engine->note_off((uint8_t)note);
+            I.engine->note_off((uint8_t)note);
             m_held[i] = m_held[--m_nHeld];
             break;
         }
     if (m_nHeld >= 24)
     {
-        g_engine->note_off((uint8_t)m_held[0].note);
+        I.engine->note_off((uint8_t)m_held[0].note);
         m_held[0] = m_held[--m_nHeld];
     }
-    g_engine->note_on((uint8_t)note, vel);
+    I.engine->note_on((uint8_t)note, vel);
     ++noteOns;
     m_held[m_nHeld++] = {note, 0.0};
 }
 
 void WaveLane::Tick(int step, int bar, double samplesPer16th)
 {
-    if (!g_engine || mute || mode >= kShift || !Hit(step))
+    if (!I.engine || mute || mode >= kShift || !Hit(step))
         return;
     lastChord = bar & 3;
-    const Chord &ch = kProgs[progression == 1 ? 1 : 0][lastChord];
+    const Chord &ch = chords::Get(g_progression, lastChord);
     const int *c = ch.n;
     const int oct = 12 * octave;
     const float vel = (step % 4 == 0) ? 0.95f : 0.75f;
@@ -162,17 +160,17 @@ void WaveLane::Tick(int step, int bar, double samplesPer16th)
 
 void WaveLane::AllNotesOff()
 {
-    if (!g_engine)
+    if (!I.engine)
         return;
     for (int i = 0; i < m_nHeld; ++i)
-        g_engine->note_off((uint8_t)m_held[i].note);
+        I.engine->note_off((uint8_t)m_held[i].note);
     m_nHeld = 0;
     notesHeld = 0;
 }
 
 void WaveLane::Render(float *L, float *R, int n)
 {
-    if (!g_engine)
+    if (!I.engine)
         return;
     constexpr int B = (int)audio::kBlockSize;
     for (int off = 0; off + B <= n; off += B)
@@ -183,19 +181,19 @@ void WaveLane::Render(float *L, float *R, int n)
             m_held[i].left -= B;
             if (m_held[i].left <= 0.0)
             {
-                g_engine->note_off((uint8_t)m_held[i].note);
+                I.engine->note_off((uint8_t)m_held[i].note);
                 m_held[i] = m_held[--m_nHeld];
             }
             else
                 ++i;
         }
         notesHeld = m_nHeld;
-        g_engine->render(0, g_b0);
-        g_engine->render(1, g_b1);
+        I.engine->render(0, I.b0);
+        I.engine->render(1, I.b1);
         for (int i = 0; i < B; ++i)
         {
-            L[off + i] += (g_b0.l[i] + g_b1.l[i]) * volume;
-            R[off + i] += (g_b0.r[i] + g_b1.r[i]) * volume;
+            L[off + i] += (I.b0.l[i] + I.b1.l[i]) * volume;
+            R[off + i] += (I.b0.r[i] + I.b1.r[i]) * volume;
         }
     }
 }
@@ -223,7 +221,7 @@ const float *WaveLane::Live()
     static float out[11];
     const synth::TripleWaveGroup::Voice *best = nullptr;
     float lv = 0.f;
-    for (synth::TripleWaveGroup *g : {&g_core0, &g_core1})
+    for (synth::TripleWaveGroup *g : {&I.core0, &I.core1})
         for (const auto &v : g->voice_)
             if (!v.env[1].idle() && v.env[1].level() > lv)
             {

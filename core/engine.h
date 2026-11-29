@@ -47,6 +47,19 @@ float *fl_smp_info();
 uint8_t *fl_smp_overview(int cols);
 void fl_vin_set(int key, float v);
 float fl_vin_gain();
+void fl_reset();
+void fl_wave_sel(int i);
+void fl_smp_sel(int i);
+void fl_smp_demo_kind(int k);
+void fl_drum_set(int voice, int key, float v);
+float fl_drum_get(int voice, int key);
+void fl_drum_trigger(int voice);
+void fl_trk_set(int t, int key, float v);
+float fl_trk_get(int t, int key);
+float *fl_trk_info();
+int fl_num_progressions();
+const char *fl_progression_name(int p);
+const char *fl_chord_name(int p, int i);
 
 #ifdef __cplusplus
 }

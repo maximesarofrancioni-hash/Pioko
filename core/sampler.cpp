@@ -265,6 +265,31 @@ void Sampler::Overview(uint8_t *out, int cols) const
 }
 
 // ---- the demo break: one bar of 16ths at 120 BPM (2 s)
+void Sampler::MakeKeysDemo()
+{
+    int len = (int)(2.0f * m_sr);
+    if (len > m_cap) len = m_cap;
+    for (int i = 0; i < len; ++i) m_ram[i] = 0.f;
+    const float s16 = 0.125f * m_sr;
+    // A minor pentatonic over two octaves, up then down: a mallet (sine + inharmonic partials, struck)
+    static const int N[16] = {57, 60, 62, 64, 67, 69, 72, 74, 76, 74, 72, 69, 67, 64, 62, 60};
+    for (int st = 0; st < 16; ++st)
+    {
+        int at = (int)(st * s16);
+        float f = 440.f * powf(2.f, (N[st] - 69) / 12.f);
+        for (int i = 0; i < (int)s16 && at + i < len; ++i)
+        {
+            float t = i / m_sr, e = expf(-t * 7.f) * (1.f - expf(-t * 900.f));
+            float x = sinf(6.2831853f * f * t) + 0.35f * sinf(6.2831853f * f * 3.98f * t) * expf(-t * 20.f)
+                    + 0.12f * sinf(6.2831853f * f * 9.1f * t) * expf(-t * 45.f);
+            float fade = i > (int)s16 - 64 ? ((int)s16 - i) / 64.f : 1.f;   // no click at the slice's end
+            m_ram[at + i] = 0.5f * x * e * fade;
+        }
+    }
+    SetLength(len);
+    start = 0.f; end = 1.f;
+}
+
 void Sampler::MakeDemo()
 {
     int len = (int)(2.0f * m_sr);

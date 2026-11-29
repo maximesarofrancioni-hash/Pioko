@@ -13,7 +13,7 @@ OBJS	= main.o kernel.o $(ENGINE_OBJS)
 LIBS	= $(CIRCLEHOME)/lib/sound/libsound.a \
 	  $(CIRCLEHOME)/lib/libcircle.a
 
-CORE_SRC = engine.cpp scenes.cpp wave_lane.cpp mods/mods.cpp sampler.cpp fx/vinyl.cpp
+CORE_SRC = engine.cpp scenes.cpp wave_lane.cpp mods/mods.cpp sampler.cpp fx/vinyl.cpp chords.cpp drums.cpp bass.cpp
 OSC_SRC  = synth/sst_filter.cpp dsp/buffer.cpp dsp/interpolate.cpp synth/saw_osc.cpp synth/saw_tables.cpp \
 	   synth/adsr.cpp synth/wavetable_osc.cpp synth/wavetable_data.cpp synth/wavetable_plaits.cpp \
 	   synth/oscillator.cpp synth/dadsr.cpp synth/mseg.cpp synth/lfo.cpp synth/triple_wave_group.cpp \
@@ -23,7 +23,7 @@ MI_SRC   = marbles/random/t_generator.cc marbles/random/x_y_generator.cc marbles
 	   marbles/random/discrete_distribution_quantizer.cc marbles/ramp/ramp_extractor.cc marbles/resources.cc \
 	   tides2/poly_slope_generator.cc tides2/resources.cc beads/dsp/processor.cc beads/dsp/delay_clock.cc \
 	   beads/dsp/delay_controller.cc beads/dsp/mu_law.cc beads/dsp/trigger_generator.cc beads/resources.cc \
-	   stmlib/dsp/units.cc stmlib/dsp/atan.cc stmlib/utils/random.cc
+	   stmlib/dsp/units.cc stmlib/dsp/atan.cc stmlib/utils/random.cc plaits/resources.cc
 
 # the display: the page's screens (web/screen/fl_ui.c on open-mpk4's gfx.c), fed by screens.cpp, sent by the kernel
 MPK4     := ../third_party/open-mpk4

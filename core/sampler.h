@@ -24,6 +24,7 @@ public:
 
     void Init(float *ram, int capacityFrames, float sampleRate);
     void MakeDemo();                      // one bar at 120 BPM, kick / snare / hats
+    void MakeKeysDemo();                  // 16 mallet notes, A minor pentatonic, one per 16th (slice = note)
 
     // memory
     float *Ram() { return m_ram; }

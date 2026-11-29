@@ -11,7 +11,8 @@ ifeq ($(shell uname -m),x86_64)
 CXXFLAGS += -msse4.1
 endif
 
-CORE = ../core/engine.cpp ../core/scenes.cpp ../core/wave_lane.cpp ../core/mods/mods.cpp ../core/sampler.cpp ../core/fx/vinyl.cpp
+CORE = ../core/engine.cpp ../core/scenes.cpp ../core/wave_lane.cpp ../core/mods/mods.cpp ../core/sampler.cpp ../core/fx/vinyl.cpp \
+	../core/chords.cpp ../core/drums.cpp ../core/bass.cpp
 OSC = $(O)/synth/sst_filter.cpp $(O)/dsp/buffer.cpp $(O)/dsp/interpolate.cpp $(O)/synth/saw_osc.cpp \
 	$(O)/synth/saw_tables.cpp $(O)/synth/adsr.cpp $(O)/synth/wavetable_osc.cpp $(O)/synth/wavetable_data.cpp \
 	$(O)/synth/wavetable_plaits.cpp $(O)/synth/oscillator.cpp $(O)/synth/dadsr.cpp $(O)/synth/mseg.cpp \
@@ -22,7 +23,7 @@ MIS = $(MI)/marbles/random/t_generator.cc $(MI)/marbles/random/x_y_generator.cc 
 	$(MI)/marbles/resources.cc $(MI)/tides2/poly_slope_generator.cc $(MI)/tides2/resources.cc \
 	$(MI)/beads/dsp/processor.cc $(MI)/beads/dsp/delay_clock.cc $(MI)/beads/dsp/delay_controller.cc \
 	$(MI)/beads/dsp/mu_law.cc $(MI)/beads/dsp/trigger_generator.cc $(MI)/beads/resources.cc \
-	$(MI)/stmlib/dsp/units.cc $(MI)/stmlib/dsp/atan.cc $(MI)/stmlib/utils/random.cc
+	$(MI)/stmlib/dsp/units.cc $(MI)/stmlib/dsp/atan.cc $(MI)/stmlib/utils/random.cc $(MI)/plaits/resources.cc
 
 MPK4 = ../third_party/open-mpk4
 SCREEN = ../web/screen/fl_ui.c $(MPK4)/gfx.c $(MPK4)/ui/ui_boot.c
