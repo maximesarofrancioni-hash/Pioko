@@ -30,6 +30,8 @@ class VoiceGroup {
   virtual void render(Bus& out) = 0;
 
   virtual uint8_t voices() const = 0;
+  // Still audible (held, or in its release): the allocator (OSC440_DENSE_VOICES) leaves such a voice to ring
+  virtual bool sounding(uint8_t voice) const { (void)voice; return true; }
 
  protected:
   ~VoiceGroup() = default;   // not deleted through the base: no heap needed

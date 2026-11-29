@@ -43,8 +43,8 @@ include $(CIRCLEHOME)/Rules.mk
 # hosted, with the toolchain's libstdc++ headers. Nothing from libstdc++ is linked: only libm, which Circle links
 # by default (STDLIB_SUPPORT=1). Own flag set: Circle's include dirs are left out (addon/linux shadows errno.h)
 # and -ffreestanding / -nostdinc++ are dropped. No exceptions or RTTI. TEST: stmlib's portable code paths.
-ENGINE_FLAGS = $(ARCH) $(WARNINGS) -fsigned-char -g $(OPTIMIZE) \
-	-D__circle__=$(CIRCLEVER) -DRASPPI=$(RASPPI) -DTEST -DOSC440_SST_FILTERS -DSST_FILTER_POOL=80 -DSST_QUAD_POOL=16 \
+ENGINE_FLAGS = $(ARCH) $(WARNINGS) -fsigned-char -g -O3 \
+	-D__circle__=$(CIRCLEVER) -DRASPPI=$(RASPPI) -DTEST -DOSC440_SST_FILTERS -DSST_FILTER_POOL=80 -DSST_QUAD_POOL=16 -DOSC440_ENV_SILENT=1.0e-3f -DOSC440_DENSE_VOICES \
 	-fno-exceptions -fno-rtti -fno-threadsafe-statics -fno-math-errno \
 	-fno-stack-protector -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=0 \
 	-std=gnu++20 -I ../core -I $(O) -I $(MI) \

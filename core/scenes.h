@@ -11,7 +11,7 @@ void pyoko_load_preset_lane(int lane, int i);   // into osc440 track 1 (lane 0) 
 int pyoko_lane_preset(int lane);                // the preset last loaded there (-1: none)
 
 // Lofi hip hop, as the page's SEQ button sets it: 78 BPM, 62% swing, the e-piano on Fmaj9 Em9 Dm9 Cmaj9 (3 hits a bar,
-// long gates, +6 dB) through Cytomic SVF LP into the Huovilainen ladder, the demo break on every 16th at -3 st
+// long gates, +4 dB) through Cytomic SVF LP into the Huovilainen 2010 ladder, the demo break on every 16th at -3 st
 // varispeed, Beads bypassed. (The page also sets the SP-303 Vinyl Sim, which only the page runs.)
 void pyoko_scene_lofi();
 

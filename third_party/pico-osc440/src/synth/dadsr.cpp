@@ -11,7 +11,10 @@ namespace {
 
 constexpr float kBlockSeconds = static_cast<float>(audio::kBlockSize) / audio::kSampleRate;
 constexpr float kAttackTarget = 1.3f;
-constexpr float kSilent = 1.0e-4f;   // -80 dB
+#ifndef OSC440_ENV_SILENT
+#define OSC440_ENV_SILENT 1.0e-4f   // -80 dB (Pyoko: -60 dB, where a release tail is long inaudible in a mix)
+#endif
+constexpr float kSilent = OSC440_ENV_SILENT;   // a release ends, and its voice stops, under this level
 // Time constants per stage time (as Adsr): decay and release cover 99% of their
 // way in the set time; the attack reaches 1.0 aiming at 1.3
 constexpr float kDecayTaus = 4.6f;

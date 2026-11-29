@@ -24,7 +24,7 @@ TripleWaveGroup::TripleWaveGroup() {
       {kParamDrive, 1.0f},         {kParamCompensation, 0.5f},   {kParamLadderEnvAmount, 36.0f},
       {kParamFilterRouting, 0.0f}, {kParamKeyTrack, 1.0f},       {kParamLadderOversample, 1.0f},
       {kParamPan, 0.0f},           {kParamModWheel, 0.0f},       {kParamPressure, 0.0f},
-      {kParamExpression, 0.0f},    {kParamFilter1Model, 11.0f},  {kParamFilter2Model, 4.0f}};
+      {kParamExpression, 0.0f},    {kParamFilter1Model, 11.0f},  {kParamFilter2Model, 5.0f}};
   for (const auto& g : globals) set_param(g.id, g.value);
   for (int o = 0; o < kOscs; ++o) {
     const float defaults[] = {0.0f, 0.0f, 0.0f, 0.0f, o == 0 ? 1.0f : 0.0f, 0.0f, 0.0f, 0.5f, 0.0f, 0.0f};

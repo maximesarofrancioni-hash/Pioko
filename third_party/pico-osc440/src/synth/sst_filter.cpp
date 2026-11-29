@@ -149,10 +149,10 @@ struct QuadUnit {
 #define SST_QUAD_POOL 8    // 2 filters x 2 groups x 2 quads: one osc440 (Pyoko, with two: 16)
 #endif
 constexpr int kQuadPool = SST_QUAD_POOL;
+constexpr size_t kMaxBlock = 64;   // frames per process_block (osc440's block is 16)
 QuadUnit g_quads[kQuadPool];
 int g_quads_used = 0;
 
-inline float lane_of(const SIMD_M128& v, int lane) { alignas(16) float a[4]; SIMD_MM(store_ps)(a, v); return a[lane]; }
 inline void set_lane(SIMD_M128& v, int lane, float x) { alignas(16) float a[4]; SIMD_MM(store_ps)(a, v); a[lane] = x; v = SIMD_MM(load_ps)(a); }
 
 void clear_lane(QuadUnit& u, int lane) {
@@ -171,18 +171,6 @@ void clear_quad(QuadUnit& u) {
   for (int l = 0; l < 4; ++l) clear_lane(u, l);
 }
 
-// a lane's state, saved while the lane sits out a block
-struct LaneState {
-  float C[sf::n_cm_coeffs], dC[sf::n_cm_coeffs], R[sf::n_filter_registers];
-};
-void save_lane(const QuadUnit& u, int lane, LaneState& s) {
-  for (int k = 0; k < sf::n_cm_coeffs; ++k) { s.C[k] = lane_of(u.qfu.C[k], lane); s.dC[k] = lane_of(u.qfu.dC[k], lane); }
-  for (int k = 0; k < sf::n_filter_registers; ++k) s.R[k] = lane_of(u.qfu.R[k], lane);
-}
-void restore_lane(QuadUnit& u, int lane, const LaneState& s) {
-  for (int k = 0; k < sf::n_cm_coeffs; ++k) { set_lane(u.qfu.C[k], lane, s.C[k]); set_lane(u.qfu.dC[k], lane, s.dC[k]); }
-  for (int k = 0; k < sf::n_filter_registers; ++k) set_lane(u.qfu.R[k], lane, s.R[k]);
-}
 }  // namespace
 
 int SstQuad::pool_used() { return g_quads_used; }
@@ -222,29 +210,52 @@ void SstQuad::reset_lane(int lane) {
 }
 
 void SstQuad::process_block(float* const x[4], size_t n) {
-  if (unit_ < 0 || model_ < 0) return;
+  if (unit_ < 0 || model_ < 0 || n > kMaxBlock) return;
   QuadUnit& u = g_quads[unit_];
   if (!u.fn) return;
-  bool any = false;
-  LaneState saved[4];
+  bool any = false, frozen = false;
+  alignas(16) uint32_t keep[4];   // all ones: the lane sits out this block, its state comes back untouched
   for (int l = 0; l < 4; ++l) {
-    if (x[l]) { any = true; continue; }
-    save_lane(u, l, saved[l]);           // sits out: its state comes back untouched
-    u.qfu.active[l] = 0;                 // (the comb's delay line and the OB-Xd's damping honour this)
+    keep[l] = x[l] ? 0u : 0xffffffffu;
+    if (x[l]) any = true; else frozen = true;
   }
-  if (any) {
-    const float gain = kModels[model_].gain;
-    alignas(16) float in[4], out[4];
-    for (size_t i = 0; i < n; ++i) {
-      for (int l = 0; l < 4; ++l) in[l] = x[l] ? x[l][i] : 0.0f;
-      SIMD_MM(store_ps)(out, u.fn(&u.qfu, SIMD_MM(load_ps)(in)));
-      for (int l = 0; l < 4; ++l)
-        if (x[l]) x[l][i] = out[l] * gain;
+  if (!any) return;
+  for (int l = 0; l < 4; ++l)
+    if (!x[l]) u.qfu.active[l] = 0;      // (the comb's delay line and the OB-Xd's damping honour this)
+  SIMD_M128 savedC[sf::n_cm_coeffs], savedDC[sf::n_cm_coeffs], savedR[sf::n_filter_registers];
+  if (frozen) {
+    std::memcpy(savedC, u.qfu.C, sizeof savedC);
+    std::memcpy(savedDC, u.qfu.dC, sizeof savedDC);
+    std::memcpy(savedR, u.qfu.R, sizeof savedR);
+  }
+  {
+    // branch-free: a lane sitting out reads zeros and writes to a scratch buffer
+    alignas(16) static float zeros[kMaxBlock] = {}, scratch[kMaxBlock];
+    const float* in[4];
+    float* out[4];
+    for (int l = 0; l < 4; ++l) {
+      in[l] = x[l] ? x[l] : zeros;
+      out[l] = x[l] ? x[l] : scratch;
     }
+    const SIMD_M128 gain = SIMD_MM(set1_ps)(kModels[model_].gain);
+    alignas(16) float o[4];
+    for (size_t i = 0; i < n; ++i) {
+      const SIMD_M128 v = SIMD_MM(setr_ps)(in[0][i], in[1][i], in[2][i], in[3][i]);
+      SIMD_MM(store_ps)(o, SIMD_MM(mul_ps)(u.fn(&u.qfu, v), gain));
+      out[0][i] = o[0]; out[1][i] = o[1]; out[2][i] = o[2]; out[3][i] = o[3];
+    }
+  }
+  if (frozen) {
+    // the lanes that sat out get their coefficients and registers back: one masked blend per vector
+    const SIMD_M128 m = SIMD_MM(load_ps)(reinterpret_cast<const float*>(keep));
+    auto blend = [&](SIMD_M128& now, const SIMD_M128& old) {
+      now = SIMD_MM(or_ps)(SIMD_MM(and_ps)(m, old), SIMD_MM(andnot_ps)(m, now));
+    };
+    for (int k = 0; k < sf::n_cm_coeffs; ++k) { blend(u.qfu.C[k], savedC[k]); blend(u.qfu.dC[k], savedDC[k]); }
+    for (int k = 0; k < sf::n_filter_registers; ++k) blend(u.qfu.R[k], savedR[k]);
   }
   for (int l = 0; l < 4; ++l) {
     if (!x[l]) {
-      restore_lane(u, l, saved[l]);
       u.qfu.active[l] = static_cast<int>(0xffffffff);
     } else if (!(std::fabs(x[l][n - 1]) < 1e4f)) {   // a lane that blew up starts again, as SstFilter's
       clear_lane(u, l);

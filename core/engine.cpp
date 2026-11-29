@@ -29,7 +29,7 @@ struct SmpTrack
 {
     int seq = 0;                       // 0 its Euclidean lane, 1 Marbles (t2 hits, X2 picks the slice), 2 shift register
     synth::SstFilter f[2];
-    int model[2] = {17, 4};            // Cytomic SVF LP, Huovilainen ladder
+    int model[2] = {17, 5};            // Cytomic SVF LP, Huovilainen 2010 ladder
     float cut[2] = {135.f, 135.f};     // MIDI notes; 135: open
     float res[2] = {0.f, 0.f};
     bool parallel = false;
@@ -44,7 +44,7 @@ static SmpTrack trk, trk2, drumTrk, bassTrk;
 // back to the defaults in place (a new SmpTrack would take two more filter units from the pool)
 static void ResetTrack(SmpTrack &t)
 {
-    t.seq = 0; t.model[0] = 17; t.model[1] = 4; t.cut[0] = t.cut[1] = 135.f; t.res[0] = t.res[1] = 0.f;
+    t.seq = 0; t.model[0] = 17; t.model[1] = 5; t.cut[0] = t.cut[1] = 135.f; t.res[0] = t.res[1] = 0.f;
     t.parallel = false; t.drive = 1.f; t.envAmt = 0.f; t.envMs = 200.f; t.env = 0.f; t.lastTrig = 0; t.on = true; t.level = 1.f;
     t.f[0].reset(); t.f[1].reset();
 }

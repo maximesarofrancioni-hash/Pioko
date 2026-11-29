@@ -47,15 +47,35 @@ allocator spreads notes over its voices so released tails keep ringing).
 
 ## In the scenes
 
-Callgrind, 6 s of rendering (instructions, all of `fl_render`):
+Callgrind, the first 6 s of each scene (instructions, including about 0.35 G of start-up: `fl_init`, the scene, the
+sample demos):
 
-| Scene        | before packing | packed | filters before | filters packed |
-|--------------|---------------:|-------:|---------------:|---------------:|
-| Ambient      | 4.21 G | 3.39 G | 2.23 G | 1.38 G |
-| Lofi hip hop | 3.30 G | 2.81 G | 1.28 G | (not split) |
+| Scene        | at first | four voices / unit | + filter 2 on model 6 | + the rest (below) |
+|--------------|---------:|-------------------:|----------------------:|-------------------:|
+| Lofi hip hop | 3.30 G   | 2.81 G             | 2.49 G                | 2.09 G             |
+| Boom bap     |          |                    |                       | 2.25 G             |
+| Deep house   |          |                    |                       | 1.19 G             |
+| Dub techno   |          |                    |                       | 2.19 G             |
+| Ambient      | 4.21 G   | 3.39 G             | 2.89 G                | 2.12 G             |
+| Trip hop     |          |                    |                       | 2.47 G             |
+| Acid         |          |                    |                       | 0.60 G             |
 
-Wall clock on the host, share of one core: Ambient 26 % -> 15 %, Lofi 12 % -> 8.5 %. The output is bit-identical to
-before in all seven scenes.
+"The rest", each measured on its own:
+
+- the quad wrapper without a branch per lane and sample, and the lanes that sit out restored with one masked blend
+  per register instead of lane by lane (its own cost 477 M -> 113 M instructions in Ambient; output unchanged);
+- `-O3` for the engine (3-7 % fewer instructions; output unchanged);
+- a release ends at -60 dB instead of -80 dB (`OSC440_ENV_SILENT`, Pyoko only): the last quarter of each tail,
+  60 dB under the note, is not rendered (Ambient about -10 %);
+- osc440 gives a new note a silent free voice in the fullest group of four (`OSC440_DENSE_VOICES`, Pyoko only), so
+  the filter units run fuller; a voice still ringing is taken only when no other is free (5-8 %).
+
+Wall clock on the host, share of one core (noisy, +-10 %): Ambient 26 % at first -> about 6.5 %, Lofi 12 % ->
+about 4.5 %. Model 6 plays louder than model 5 here; the scenes' osc440 volumes and the lofi scene's Vinyl Sim input
+were lowered to keep their levels and clipping where they were.
+
+What is left: in Lofi the SP-303 Vinyl Sim is now the largest single cost (about 3,200 integer operations a sample
+to run its 286-step DSP program bit-exact), then osc440's oscillators (wavetable reads and interpolation).
 
 ## Reproducing
 

@@ -161,9 +161,11 @@ The engine (`core/`, osc440 in `third_party/pico-osc440`, eurorack) is built hos
 ### CPU
 
 osc440's voices run their two sst filters four voices to a unit (`SstQuad`, one voice a lane of sst's SSE / NEON
-unit): the same output, the filters 2-4 times cheaper per voice when the units are full. What each of the 27 filter
-models costs, and what the scenes cost: [docs/filter-costs.md](docs/filter-costs.md). The kernel logs its DSP load
-every 10 s.
+unit): the filters 2-4 times cheaper per voice when the units are full. A new note goes to a silent voice in the
+fullest unit (`OSC440_DENSE_VOICES`), a release ends at -60 dB (`OSC440_ENV_SILENT`), the engine builds with -O3;
+filter 2 is the Huovilainen 2010 ladder (model 6) in the scenes, a third of the cost of the bass-comp one. Ambient,
+the heaviest scene at first, costs half the instructions it did. What each of the 27 filter models costs, and what
+the scenes cost: [docs/filter-costs.md](docs/filter-costs.md). The kernel logs its DSP load every 10 s.
 
 ### Host preview
 

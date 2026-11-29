@@ -102,6 +102,9 @@ class TripleWaveGroup final : public VoiceGroup {
   void set_param(uint16_t id, float value) override;
   void render(Bus& out) override;
   uint8_t voices() const override { return kVoices; }
+  bool sounding(uint8_t voice) const override {
+    return voice < kVoices && !(voice_[voice].env[1].idle() && voice_[voice].gain_l == 0.0f && voice_[voice].gain_r == 0.0f);
+  }
 
  private:
   static constexpr size_t kN = audio::kBlockSize;
@@ -179,7 +182,7 @@ class TripleWaveGroup final : public VoiceGroup {
   float ladder_cutoff_ = 72.0f, ladder_resonance_ = 0.2f, drive_ = 1.0f, compensation_ = 0.5f;
   float ladder_env_ = 36.0f;
   bool bandpass_ = false, parallel_ = false, oversample_ = true;
-  int filter_model_[2] = {11, 4};   // OSC440_SST_FILTERS: OB-Xd 12 dB LP (SEM-ish), Huovilainen ladder (bass comp)
+  int filter_model_[2] = {11, 5};   // OSC440_SST_FILTERS: OB-Xd 12 dB LP (SEM-ish), Huovilainen 2010 ladder
   float key_track_ = 1.0f, pan_ = 0.0f;
   float mod_wheel_ = 0.0f, pressure_ = 0.0f, expression_ = 0.0f;
 };

@@ -23,6 +23,11 @@ class VoiceAllocator {
   VoiceAllocator(int cores, int voices_per_core);
 
   Slot note_on(uint8_t note);
+  // OSC440_DENSE_VOICES: which voices still sound (bit core * voices_per_core + voice). A free voice that is
+  // silent is taken first, in the group of four (a filter unit, synth::SstQuad) with the most voices sounding,
+  // so the units run full; a ringing one only when none is silent. No balancing between the cores: Pyoko
+  // renders both on one CPU.
+  Slot note_on(uint8_t note, uint32_t sounding);
   // False if the note is not held (already released, or stolen)
   bool note_off(uint8_t note, Slot* slot);
 

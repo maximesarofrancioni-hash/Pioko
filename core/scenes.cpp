@@ -53,8 +53,8 @@ void pyoko_scene_lofi()
     fl_wave_cfg(1, 0);                        // octave
     fl_wave_euclid(16, 3, 0);
     fl_wave_cfg(2, 6.f);                      // gate, 16ths
-    fl_wave_cfg(3, 6.f);                      // volume, dB
-    fl_wave_set(20, 17.f); fl_wave_set(21, 4.f);                          // Cytomic SVF LP into the Huovilainen ladder
+    fl_wave_cfg(3, 4.f);                      // volume, dB
+    fl_wave_set(20, 17.f); fl_wave_set(21, 5.f);                          // Cytomic SVF LP into the Huovilainen 2010 ladder
     fl_wave_set(2, 100.f); fl_wave_set(3, 0.1f); fl_wave_set(6, 6.f);     // filter 1: cutoff, resonance, env 1
     fl_wave_set(7, 86.f); fl_wave_set(8, 0.12f); fl_wave_set(11, 12.f); fl_wave_set(9, 1.2f);   // filter 2, drive
     fl_wave_set(12, 0.f);                     // series
@@ -70,9 +70,9 @@ void pyoko_scene_lofi()
     fl_smp_set(11, 16.f); fl_smp_set(12, 16.f); fl_smp_set(13, 0.f);   // steps, hits, rotate
     // FX: Beads bypassed
     fl_mod_set(3, 0, 0.f);
-    // the Vinyl Sim's noise and wow; -6 dB in and out: no clipping
+    // the Vinyl Sim's noise and wow; -8 dB in, -5 dB out: hardly any clipping
     fl_vin_set(6, 0.f); fl_vin_set(1, 64.f); fl_vin_set(2, 48.f); fl_vin_set(3, 40.f);
-    fl_vin_set(4, -6.f); fl_vin_set(5, -6.f); fl_vin_set(0, 1.f);
+    fl_vin_set(4, -8.f); fl_vin_set(5, -5.f); fl_vin_set(0, 1.f);
 }
 
 // ---------------------------------------------------------------- the other scenes
@@ -155,20 +155,20 @@ void Start(float bpm, float swingPct, int prog)
 void BoomBap()
 {
     Start(90.f, 58.f, chords::kBoomBap);
-    Osc(0, "bedroom_pop", "e-piano", 0, 0, 16, 2, 0, 7.f, 3.f);
-    OscVcf(0, 17, 4, 96.f, 0.1f, 6.f, 90.f, 0.1f, 8.f, 1.1f, false);
+    Osc(0, "bedroom_pop", "e-piano", 0, 0, 16, 2, 0, 7.f, 1.f);
+    OscVcf(0, 17, 5, 96.f, 0.1f, 6.f, 90.f, 0.1f, 8.f, 1.1f, false);
     fl_trk_set(3, 0, 1.f); fl_trk_set(3, 1, 0.9f);
     Drum(0, 0, 33.f, 0.4f, 0.55f, 0.25f, 1.f, 16, 3, 0);
     Drum(1, 0, 52.f, 0.55f, 0.5f, 0.75f, 0.75f, 16, 2, 4);
     Drum(2, 0, 68.f, 0.6f, 0.15f, 0.55f, 0.3f, 16, 8, 0);
     DrumOff(3);
-    Vcf(3, 17, 4, 120.f, 0.f, 135.f, 0.f, 0.f, 200.f, 1.f, false);
+    Vcf(3, 17, 5, 120.f, 0.f, 135.f, 0.f, 0.f, 200.f, 1.f, false);
     Bass(0.15f, 0.5f, 0.f, 3.f, 380.f, 0.35f, 80.f, 2.5f, 1, 0, 16, 3, 0);
-    Vcf(6, 17, 4, 66.f, 0.15f, 135.f, 0.f, 12.f, 140.f, 1.f, false);
+    Vcf(6, 17, 5, 66.f, 0.15f, 135.f, 0.f, 12.f, 140.f, 1.f, false);
     Smp(1, 1, 0.f, false, 0.35f, 16, 5, 2);
     fl_trk_set(4, 2, 2.f);                  // the mallet chops on the shift register
     fl_mod_set(0, 0, 8.f); fl_mod_set(0, 1, 0.1f); fl_mod_set(0, 4, 0.f);
-    Vcf(4, 17, 4, 105.f, 0.1f, 135.f, 0.f, 0.f, 200.f, 1.f, false);
+    Vcf(4, 17, 5, 105.f, 0.1f, 135.f, 0.f, 0.f, 200.f, 1.f, false);
     Vinyl(true, 70, 40, 25, -12.f, -5.f);
 }
 
@@ -178,15 +178,15 @@ void DeepHouse()
 {
     Start(122.f, 54.f, chords::kHouse);
     Osc(0, "supersaw_ring_house", "chords", 0, 0, 16, 3, 2, 0.8f, -5.f);
-    OscVcf(0, 17, 4, 88.f, 0.25f, 30.f, 135.f, 0.f, 0.f, 1.f, false);
+    OscVcf(0, 17, 5, 88.f, 0.25f, 30.f, 135.f, 0.f, 0.f, 1.f, false);
     fl_trk_set(3, 0, 1.f); fl_trk_set(3, 1, 0.6f);
     Drum(0, 0, 34.f, 0.5f, 0.45f, 0.35f, 1.f, 16, 4, 0);
     Drum(1, 1, 60.f, 0.7f, 0.35f, 0.85f, 0.6f, 16, 2, 4);
     Drum(2, 0, 70.f, 0.7f, 0.12f, 0.6f, 0.25f, 16, 16, 0);
     Drum(3, 1, 70.f, 0.65f, 0.55f, 0.6f, 0.35f, 16, 4, 2);
-    Vcf(3, 17, 4, 135.f, 0.f, 135.f, 0.f, 0.f, 200.f, 1.f, false);
+    Vcf(3, 17, 5, 135.f, 0.f, 135.f, 0.f, 0.f, 200.f, 1.f, false);
     Bass(0.0f, 0.3f, 0.f, 2.f, 180.f, 0.2f, 40.f, 1.f, 1, 1, 16, 4, 2);
-    Vcf(6, 4, 17, 64.f, 0.3f, 135.f, 0.f, 24.f, 120.f, 1.3f, false);
+    Vcf(6, 5, 17, 64.f, 0.3f, 135.f, 0.f, 24.f, 120.f, 1.3f, false);
     fl_trk_set(6, 1, 0.55f);
 }
 
@@ -196,15 +196,15 @@ void DubTechno()
 {
     Start(118.f, 50.f, chords::kDub);
     Osc(0, "night_drive", "poly", 0, 0, 16, 3, 3, 0.5f, 0.f);
-    OscVcf(0, 17, 4, 78.f, 0.35f, 24.f, 100.f, 0.15f, 0.f, 1.2f, false);
+    OscVcf(0, 17, 5, 78.f, 0.35f, 24.f, 100.f, 0.15f, 0.f, 1.2f, false);
     fl_trk_set(3, 0, 1.f); fl_trk_set(3, 1, 0.85f);
     Drum(0, 1, 33.f, 0.35f, 0.6f, 0.2f, 1.f, 16, 4, 0);
     DrumOff(1);
     Drum(2, 1, 72.f, 0.55f, 0.18f, 0.7f, 0.3f, 16, 4, 2);
     Drum(3, 0, 70.f, 0.5f, 0.4f, 0.6f, 0.12f, 16, 2, 6);
-    Vcf(3, 17, 4, 125.f, 0.f, 135.f, 0.f, 0.f, 200.f, 1.f, false);
+    Vcf(3, 17, 5, 125.f, 0.f, 135.f, 0.f, 0.f, 200.f, 1.f, false);
     Bass(0.f, 0.8f, 0.f, 4.f, 500.f, 0.6f, 100.f, 3.f, 0, 0, 16, 4, 0);
-    Vcf(6, 17, 4, 58.f, 0.f, 135.f, 0.f, 0.f, 200.f, 1.f, false);
+    Vcf(6, 17, 5, 58.f, 0.f, 135.f, 0.f, 0.f, 200.f, 1.f, false);
     Beads(0.65f, 0.55f, 0.35f, 0.7f, 0.5f, 0.55f);
     Vinyl(true, 50, 24, 10, -6.f, -6.f);
 }
@@ -214,14 +214,14 @@ void DubTechno()
 void Ambient()
 {
     Start(64.f, 50.f, chords::kAmbient);
-    Osc(0, "wavetable_drift", "pad", 0, 0, 16, 1, 0, 15.f, 20.f);
-    Osc(1, "wavetable_drift", "glass", 4, 1, 16, 4, 0, 3.f, 12.f);
+    Osc(0, "wavetable_drift", "pad", 0, 0, 16, 1, 0, 15.f, 16.f);
+    Osc(1, "wavetable_drift", "glass", 4, 1, 16, 4, 0, 3.f, 8.f);
     fl_mod_set(1, 1, 1.f); fl_mod_set(1, 0, 1.f); fl_mod_set(1, 4, 0.6f);   // Marbles: /2, clusters, deja vu
     fl_mod_set(2, 0, 0.04f); fl_mod_set(2, 5, 1.f);                         // Tides: 0.04 Hz, looping
     fl_mod_set(4, 0, 4.f); fl_mod_set(5, 0, 0.35f);                         // out 1 -> filter 2 cutoff
     Smp(1, 1, 12.f, false, 0.8f, 16, 4, 0);
     fl_trk_set(4, 2, 1.f);
-    Vcf(4, 17, 4, 135.f, 0.f, 135.f, 0.f, 0.f, 200.f, 1.f, false);
+    Vcf(4, 17, 5, 135.f, 0.f, 135.f, 0.f, 0.f, 200.f, 1.f, false);
     Beads(0.55f, 0.8f, 0.6f, 0.55f, 0.55f, 0.75f);
     Vinyl(false, 64, 0, 0, 0.f, 0.f);
 }
@@ -231,14 +231,14 @@ void Ambient()
 void TripHop()
 {
     Start(82.f, 56.f, chords::kTripHop);
-    Osc(0, "night_drive", "poly", 0, 0, 16, 2, 0, 8.f, -2.f);
-    OscVcf(0, 17, 4, 84.f, 0.2f, 12.f, 92.f, 0.15f, 6.f, 1.2f, false);
+    Osc(0, "night_drive", "poly", 0, 0, 16, 2, 0, 8.f, -4.f);
+    OscVcf(0, 17, 5, 84.f, 0.2f, 12.f, 92.f, 0.15f, 6.f, 1.2f, false);
     Osc(1, "wavetable_drift", "glass", 3, 0, 16, 5, 1, 2.f, -8.f);
     fl_mod_set(0, 0, 8.f); fl_mod_set(0, 1, 0.08f); fl_mod_set(0, 3, 1.f);   // shift: 8 steps, minor
     Smp(0, 0, -5.f, true, 0.45f, 16, 16, 0);
-    Vcf(2, 17, 4, 100.f, 0.1f, 135.f, 0.f, 0.f, 200.f, 1.f, false);
+    Vcf(2, 17, 5, 100.f, 0.1f, 135.f, 0.f, 0.f, 200.f, 1.f, false);
     Bass(0.2f, 0.6f, 40.f, 3.f, 400.f, 0.5f, 120.f, 3.f, 1, 2, 16, 3, 0);
-    Vcf(6, 17, 4, 62.f, 0.2f, 135.f, 0.f, 10.f, 200.f, 1.f, false);
+    Vcf(6, 17, 5, 62.f, 0.2f, 135.f, 0.f, 10.f, 200.f, 1.f, false);
     Vinyl(true, 80, 64, 50, -12.f, -5.f);
 }
 
@@ -253,7 +253,7 @@ void Acid()
     Drum(1, 1, 58.f, 0.65f, 0.3f, 0.8f, 0.55f, 16, 2, 4);
     Drum(2, 0, 72.f, 0.75f, 0.1f, 0.6f, 0.25f, 16, 8, 2);
     Drum(3, 0, 72.f, 0.7f, 0.5f, 0.6f, 0.2f, 16, 2, 6);
-    Vcf(3, 17, 4, 135.f, 0.f, 135.f, 0.f, 0.f, 200.f, 1.f, false);
+    Vcf(3, 17, 5, 135.f, 0.f, 135.f, 0.f, 0.f, 200.f, 1.f, false);
     Bass(0.f, 0.f, 70.f, 1.f, 220.f, 0.25f, 50.f, 0.7f, 0, 0, 16, 11, 0);
     fl_trk_set(6, 2, 2.f);                  // the shift register plays it
     fl_mod_set(0, 0, 16.f); fl_mod_set(0, 1, 0.12f); fl_mod_set(0, 2, 2.f); fl_mod_set(0, 3, 0.f); fl_mod_set(0, 4, 0.f);

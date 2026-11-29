@@ -12,7 +12,16 @@ void VoiceEngine::send(int core, const Event& e) {
 }
 
 void VoiceEngine::note_on(uint8_t note, float velocity) {
+#ifdef OSC440_DENSE_VOICES
+  uint32_t sounding = 0;
+  const int per = group_[0]->voices() < group_[1]->voices() ? group_[0]->voices() : group_[1]->voices();
+  for (int c = 0; c < kCores; ++c)
+    for (int v = 0; v < per; ++v)
+      if (group_[c]->sounding(static_cast<uint8_t>(v))) sounding |= 1u << (c * per + v);
+  const VoiceAllocator::Slot s = allocator_.note_on(note, sounding);
+#else
   const VoiceAllocator::Slot s = allocator_.note_on(note);
+#endif
   send(s.core, {Event::kNoteOn, s.voice, 0, static_cast<float>(note), velocity});
 }
 

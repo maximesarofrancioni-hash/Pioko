@@ -58,6 +58,36 @@ VoiceAllocator::Slot VoiceAllocator::note_on(uint8_t note) {
   return best;
 }
 
+VoiceAllocator::Slot VoiceAllocator::note_on(uint8_t note, uint32_t sounding) {
+  // The same note still held: retrigger it where it is
+  for (int c = 0; c < cores_; ++c)
+    for (int v = 0; v < voices_per_core_; ++v) {
+      Voice& x = at({static_cast<uint8_t>(c), static_cast<uint8_t>(v)});
+      if (x.gate && x.note == note) {
+        x.stamp = ++clock_;
+        return {static_cast<uint8_t>(c), static_cast<uint8_t>(v)};
+      }
+    }
+  // A free, silent voice in the fullest group of four; else the usual choice (released longest ago)
+  int best = -1, best_fill = -1;
+  for (int c = 0; c < cores_; ++c)
+    for (int v = 0; v < voices_per_core_; ++v) {
+      const int i = c * voices_per_core_ + v;
+      if (voices_[i].gate || (sounding >> i & 1u)) continue;
+      int fill = 0;
+      const int g0 = c * voices_per_core_ + (v & ~3);
+      for (int k = 0; k < 4 && (v & ~3) + k < voices_per_core_; ++k)
+        fill += (sounding >> (g0 + k) & 1u) || voices_[g0 + k].gate;   // (a note just given may not sound yet)
+      if (fill > best_fill) { best = i; best_fill = fill; }
+    }
+  if (best < 0) return note_on(note);
+  Voice& x = voices_[best];
+  x.note = note;
+  x.gate = true;
+  x.stamp = ++clock_;
+  return {static_cast<uint8_t>(best / voices_per_core_), static_cast<uint8_t>(best % voices_per_core_)};
+}
+
 bool VoiceAllocator::note_off(uint8_t note, Slot* slot) {
   for (int c = 0; c < cores_; ++c) {
     for (int v = 0; v < voices_per_core_; ++v) {

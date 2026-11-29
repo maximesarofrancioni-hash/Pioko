@@ -949,7 +949,7 @@ const SKV=key=>SK.find(k=>k.key===key).v;
 SK.forEach(k=>{k.d=k.v;encoder($([3,4,5].includes(k.key)?'sk-amp':'sk'),k,k=>{ssend(k.key,k.v);scrSampler();scrSAmp()})});   // level, attack, decay: its AMP
 $('seq2').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;ss.seq=+b.dataset.v;segOn('seq2',ss.seq);ssend(20,ss.seq)});
 // the sampler track's VCF (engine keys 21-30), as the osc track's: two models in series or parallel, plus a filter envelope
-const ssv={m:[17,4],cut:[135,135],res:[0,0],par:0,drive:1,env:0,envMs:200};
+const ssv={m:[17,5],cut:[135,135],res:[0,0],par:0,drive:1,env:0,envMs:200};
 const SV=[
  {host:'sv-f1',l:'Cutoff',min:20,max:135,st:1,f:v=>v>=135?'Open':''+v,get:()=>ssv.cut[0],put:v=>{ssv.cut[0]=v;ssend(23,v)}},
  {host:'sv-f1',l:'Resonance',min:0,max:1,st:.01,f:pct,get:()=>ssv.res[0],put:v=>{ssv.res[0]=v;ssend(25,v)}},
@@ -1046,11 +1046,11 @@ function setSwing(v){swing=Math.max(50,Math.min(70,Math.round(v)));$('swing').te
 document.querySelectorAll('[data-swing]').forEach(b=>b.addEventListener('click',()=>setSwing(swing+ +b.dataset.swing)));
 
 // ---- tracks 3-6: their state as the engine has it (filled from its snapshots), their panels, their screens
-const vcf0=()=>({m:[17,4],cut:[135,135],res:[0,0],par:0,drive:1,env:0,envMs:200});
+const vcf0=()=>({m:[17,5],cut:[135,135],res:[0,0],par:0,drive:1,env:0,envMs:200});
 const TX={
  3:{on:0,level:1,seq:0,vcf:vcf0(),voice:0,d:[0,1,2,3].map(()=>({model:0,note:36,tone:.5,decay:.5,extra:.5,level:.8,on:1,steps:16,hits:4,rot:0}))},
  4:{on:0,level:.8,seq:0,vcf:vcf0(),demo:1,name:'MALLETS',pitch:0,pmode:1,start:0,end:1,atk:1,dec:0,steps:16,hits:12,rot:0,len:-1,nb:1,b:[0,1],pos:[-1,-1,-1,-1],last:-1,ov:null},
- 5:{on:0,seq:0,style:0,oct:0,steps:16,hits:4,rot:0,gate:1.5,vol:0,pre:-1,held:0,chord:0,vcf:{m:[17,4],cut:[135,135],res:[0,0],par:0,drive:1,env:[0,0]}},
+ 5:{on:0,seq:0,style:0,oct:0,steps:16,hits:4,rot:0,gate:1.5,vol:0,pre:-1,held:0,chord:0,vcf:{m:[17,5],cut:[135,135],res:[0,0],par:0,drive:1,env:[0,0]}},
  6:{on:0,level:1,seq:0,vcf:vcf0(),wave:0,sub:.4,glide:0,atk:2,dec:280,sus:.5,rel:60,gate:.8,oct:0,pat:0,steps:16,hits:5,rot:0,note:-1,notes:new Array(16).fill(-1)}};
 let txInfo=null;
 // senders
