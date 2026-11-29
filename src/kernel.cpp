@@ -23,7 +23,9 @@ static int ClampI (int x, int lo, int hi) { return x < lo ? lo : (x > hi ? hi : 
 
 static const char *const kSeqName[] = {"Euclid", "Marbles", "shift"};
 static const char *const kStyleName[] = {"chords", "arp", "bass"};
-static const char *const kProgName[] = {"Am F C G", "Fmaj9 Em9 Dm9 Cmaj9"};
+static const char *const kTrackName[] = {"osc440", "sampler", "drums", "sampler 2", "osc440 2", "bass"};
+static const char *const kVoiceName[] = {"kick", "snare", "closed hat", "open hat"};
+static const char *const kPatternName[] = {"root", "octaves", "root-fifth", "arp"};
 
 CKernel::CKernel (void)
 :	m_Timer (&m_Interrupt),
@@ -37,7 +39,6 @@ CKernel::CKernel (void)
 #if PIN_PLAY
 	m_PlayPin (PIN_PLAY, GPIOModeInputPullUp),
 #endif
-	m_pSmpName ("demo break"),
 #if DISPLAY_LINK
 	m_SPI (PYOKO_LINK_HZ, 0, 0, 0),
 	m_Handshake (PIN_HANDSHAKE, GPIOModeInputPullDown),
@@ -45,6 +46,8 @@ CKernel::CKernel (void)
 	m_nUiLast (0), m_nLinkLast (0), m_nLinkWait (0), m_nResyncAt (0),
 	m_bPlaying (TRUE),
 	m_nTrack (0),
+	m_nDrumVoice (0),
+	m_nScene (0),
 	m_nLastBar (-1),
 	m_nBusyTicks (0),
 	m_nLedOffAt (0),
@@ -100,7 +103,7 @@ TShutdownMode CKernel::Run (void)
 				nFrames * 4u >> 20, nFrames / SAMPLE_RATE, SAMPLE_RATE);
 	}
 	fl_init ((float) SAMPLE_RATE);
-	Lofi ();
+	Scene (0);
 
 	if (!m_Sound.AllocateQueueFrames (QUEUE_FRAMES))
 	{
@@ -216,56 +219,112 @@ void CKernel::FillQueue (unsigned nFrames)
 
 // ---------------------------------------------------------------- what the keys change, sent to the engine
 
-void CKernel::Lofi (void)
+void CKernel::Scene (int nScene)
 {
-	pyoko_scene_lofi ();
-	// the scene's settings (core/scenes.cpp), as the keys start from
-	m_fBpm = 78.f; m_nSwing = 62;
-	m_nPreset = pyoko_preset_find ("bedroom_pop", "e-piano");
-	m_nProg = 1; m_nStyle = 0; m_nOctave = 0;
-	m_Track[0] = {0, 16, 3, 0, {17, 4}, {100.f, 86.f}, {0.1f, 0.12f}, FALSE};
-	m_Track[1] = {0, 16, 16, 0, {17, 4}, {135.f, 135.f}, {0.f, 0.f}, FALSE};
-	m_fSmpPitch = -3.f; m_bSmpOn = TRUE; m_bBeads = FALSE;
-	m_bVinyl = TRUE; m_bVinRecon = FALSE; m_nVinComp = 64; m_nVinNoise = 48; m_nVinWow = 40; m_fVinIn = m_fVinOut = -6.f;
+	const int n = pyoko_scene_count ();
+	m_nScene = (nScene % n + n) % n;
+	pyoko_scene_load (m_nScene);
+	m_pSmpName[0] = "demo break"; m_pSmpName[1] = "mallets";
+	for (int l = 0; l < 2; l++)
+	{
+		fl_wave_sel (l);
+		int m = (int) fl_wave_cfg_get (0);
+		m_nStyle[l] = m < 3 ? m : 0;
+	}
+	fl_wave_sel (0);
+	m_Logger.Write (FromKernel, LogNotice, "Scene: %s", pyoko_scene_name (m_nScene));
 }
 
-void CKernel::SendSeq (int nTrack)
+// the engine's track numbers: osc440 lanes 0 / 1, samplers 0 / 1 (fl_smp_sel), fl_trk_set's 2, 3, 4, 6
+static int VcfTrack (int t) { return t + 1; }
+
+int CKernel::SeqOf (int t)
 {
-	const TTrack &T = m_Track[nTrack];
-	if (nTrack == 0)
-		fl_wave_cfg (0, (float) (T.nSeq == 0 ? m_nStyle : T.nSeq == 1 ? 4 : 3));	// the engine's wave modes
-	else
-		fl_smp_set (20, (float) T.nSeq);
+	if (IsOsc (t))
+	{
+		fl_wave_sel (Lane (t)); int m = (int) fl_wave_cfg_get (0); fl_wave_sel (0);
+		return m == 4 ? 1 : m == 3 ? 2 : 0;
+	}
+	return (int) fl_trk_get (VcfTrack (t), 2);
 }
 
-void CKernel::SendPattern (int nTrack)
+void CKernel::SetSeq (int t, int nSeq)
 {
-	const TTrack &T = m_Track[nTrack];
-	if (nTrack == 0)
-		fl_wave_euclid (T.nSteps, T.nHits, T.nRot);
+	if (IsOsc (t))
+	{
+		fl_wave_sel (Lane (t));
+		fl_wave_cfg (0, (float) (nSeq == 1 ? 4 : nSeq == 2 ? 3 : m_nStyle[Lane (t)]));	// the engine's wave modes
+		fl_wave_sel (0);
+	}
+	else fl_trk_set (VcfTrack (t), 2, (float) nSeq);
+}
+
+void CKernel::Pattern (int t, int &nSteps, int &nHits, int &nRot)
+{
+	if (IsOsc (t))
+	{
+		fl_wave_sel (Lane (t));
+		nSteps = (int) fl_wave_cfg_get (6); nHits = (int) fl_wave_cfg_get (7); nRot = (int) fl_wave_cfg_get (8);
+		fl_wave_sel (0);
+	}
+	else if (t == 1 || t == 3)
+	{
+		fl_smp_sel (t == 3);
+		nSteps = (int) fl_smp_get (11); nHits = (int) fl_smp_get (12); nRot = (int) fl_smp_get (13);
+		fl_smp_sel (0);
+	}
+	else if (t == 2)
+	{
+		nSteps = (int) fl_drum_get (m_nDrumVoice, 7); nHits = (int) fl_drum_get (m_nDrumVoice, 8);
+		nRot = (int) fl_drum_get (m_nDrumVoice, 9);
+	}
 	else
 	{
-		fl_smp_set (11, (float) T.nSteps); fl_smp_set (12, (float) T.nHits); fl_smp_set (13, (float) T.nRot);
+		nSteps = (int) fl_trk_get (6, 30); nHits = (int) fl_trk_get (6, 31); nRot = (int) fl_trk_get (6, 32);
 	}
 }
 
-void CKernel::SendFilters (int nTrack)
+void CKernel::SetPattern (int t, int nSteps, int nHits, int nRot)
 {
-	const TTrack &T = m_Track[nTrack];
-	if (nTrack == 0)
+	if (IsOsc (t)) { fl_wave_sel (Lane (t)); fl_wave_euclid (nSteps, nHits, nRot); fl_wave_sel (0); }
+	else if (t == 1 || t == 3)
 	{
-		fl_wave_set (20, (float) T.nModel[0]); fl_wave_set (21, (float) T.nModel[1]);
-		fl_wave_set (2, T.fCut[0]); fl_wave_set (7, T.fCut[1]);
-		fl_wave_set (3, T.fRes[0]); fl_wave_set (8, T.fRes[1]);
-		fl_wave_set (12, T.bParallel ? 1.f : 0.f);
+		fl_smp_sel (t == 3);
+		fl_smp_set (11, (float) nSteps); fl_smp_set (12, (float) nHits); fl_smp_set (13, (float) nRot);
+		fl_smp_sel (0);
 	}
-	else
+	else if (t == 2)
 	{
-		fl_smp_set (21, (float) T.nModel[0]); fl_smp_set (22, (float) T.nModel[1]);
-		fl_smp_set (23, T.fCut[0]); fl_smp_set (24, T.fCut[1]);
-		fl_smp_set (25, T.fRes[0]); fl_smp_set (26, T.fRes[1]);
-		fl_smp_set (27, T.bParallel ? 1.f : 0.f);
+		fl_drum_set (m_nDrumVoice, 7, (float) nSteps); fl_drum_set (m_nDrumVoice, 8, (float) nHits);
+		fl_drum_set (m_nDrumVoice, 9, (float) nRot);
 	}
+	else { fl_trk_set (6, 30, (float) nSteps); fl_trk_set (6, 31, (float) nHits); fl_trk_set (6, 32, (float) nRot); }
+}
+
+// osc440 keeps its filters in the voice (parameter ids), the others in their track's VCF
+static const int kOscVcf[7] = {20, 21, 2, 7, 3, 8, 12};
+float CKernel::Vcf (int t, int k)
+{
+	if (IsOsc (t)) { fl_wave_sel (Lane (t)); float v = fl_wave_get (kOscVcf[k]); fl_wave_sel (0); return v; }
+	return fl_trk_get (VcfTrack (t), 10 + k);
+}
+
+void CKernel::SetVcf (int t, int k, float v)
+{
+	if (IsOsc (t)) { fl_wave_sel (Lane (t)); fl_wave_set (kOscVcf[k], v); fl_wave_sel (0); }
+	else fl_trk_set (VcfTrack (t), 10 + k, v);
+}
+
+bool CKernel::TrackOn (int t)
+{
+	if (IsOsc (t)) { fl_wave_sel (Lane (t)); bool on = fl_wave_cfg_get (4) < 0.5f; fl_wave_sel (0); return on; }
+	return fl_trk_get (VcfTrack (t), 0) > 0.5f;
+}
+
+void CKernel::SetTrackOn (int t, bool bOn)
+{
+	if (IsOsc (t)) { fl_wave_sel (Lane (t)); fl_wave_cfg (4, bOn ? 0.f : 1.f); fl_wave_sel (0); }
+	else fl_trk_set (VcfTrack (t), 0, bOn ? 1.f : 0.f);
 }
 
 void CKernel::PollButtons (void)
@@ -279,7 +338,7 @@ void CKernel::PollButtons (void)
 		m_nNextDebounce = nNow + 30000;		// 30 ms
 		if (v == LOW)
 		{
-			HandleKey ('n');
+			HandleKey ('L');	// the next scene
 		}
 	}
 #endif
@@ -299,103 +358,142 @@ void CKernel::PollButtons (void)
 
 void CKernel::HandleKey (char c)
 {
-	TTrack &T = m_Track[m_nTrack];
-	const int nModels = fl_num_filters ();
+	const int t = m_nTrack, nModels = fl_num_filters ();
+	unsigned nMs = CTimer::GetClockTicks () / 1000;
+	int nShow = 0;			// the screen the key shows: 0 none, else a TPyokoScreen
 
 	switch (c)
 	{
 	case ' ': m_bPlaying = !m_bPlaying; m_Logger.Write (FromKernel, LogNotice, m_bPlaying ? "Play" : "Pause"); return;
-	case 'L': Lofi (); break;
-	case 't': m_fBpm = Clamp (m_fBpm - 2.f, 40.f, 240.f); fl_set (4, m_fBpm); break;
-	case 'T': m_fBpm = Clamp (m_fBpm + 2.f, 40.f, 240.f); fl_set (4, m_fBpm); break;
+	case 'L': case 'l': Scene (m_nScene + (c == 'L' ? 1 : -1)); nShow = ScreenTrack; break;
+	case 't': case 'T': fl_set (4, Clamp (fl_get (4) + (c == 'T' ? 2.f : -2.f), 40.f, 240.f)); break;
 	case 's': case 'S':
-		m_nSwing = ClampI (m_nSwing + (c == 'S' ? 2 : -2), 50, 70);
-		fl_set (7, (float) (m_nSwing - 50) / 50.f);
+	{
+		int sw = ClampI ((int) (fl_get (7) * 50.f + 50.5f) + (c == 'S' ? 2 : -2), 50, 70);
+		fl_set (7, (float) (sw - 50) / 50.f);
 		break;
-	case '1': case '2': m_nTrack = c - '1'; break;
+	}
+	case '1': case '2': case '3': case '4': case '5': case '6': m_nTrack = c - '1'; nShow = ScreenTrack; break;
+	case 'c':			// the song's progression
+		fl_wave_cfg (5, (float) (((int) fl_wave_cfg_get (5) + 1) % fl_num_progressions ()));
+		nShow = ScreenTrack;
+		break;
 
-	// the edited track: its sequencer, Euclidean pattern and VCF
-	case 'q': T.nSeq = (T.nSeq + 1) % 3; SendSeq (m_nTrack); break;
+	// the edited track: on / off, sequencer, Euclidean pattern, VCF
+	case 'm': SetTrackOn (t, !TrackOn (t)); nShow = ScreenTrack; break;
+	case 'q': SetSeq (t, (SeqOf (t) + 1) % 3); nShow = ScreenTrack; break;
 	case 'z': case 'x': case ',': case '.': case 'v': case 'b':
-		if (c == 'z') T.nHits--;
-		if (c == 'x') T.nHits++;
-		if (c == ',') T.nSteps--;
-		if (c == '.') T.nSteps++;
-		if (c == 'v') T.nRot--;
-		if (c == 'b') T.nRot++;
-		T.nSteps = ClampI (T.nSteps, 1, 16);
-		T.nHits = ClampI (T.nHits, 0, T.nSteps);
-		T.nRot = (T.nRot % T.nSteps + T.nSteps) % T.nSteps;
-		SendPattern (m_nTrack);
+	{
+		int n, k, r;
+		Pattern (t, n, k, r);
+		if (c == 'z') k--;
+		if (c == 'x') k++;
+		if (c == ',') n--;
+		if (c == '.') n++;
+		if (c == 'v') r--;
+		if (c == 'b') r++;
+		n = ClampI (n, 1, 16); k = ClampI (k, 0, n); r = (r % n + n) % n;
+		SetPattern (t, n, k, r);
+		nShow = ScreenTrack;
 		break;
-	case '[': case ']': T.nModel[0] = (T.nModel[0] + (c == ']' ? 1 : nModels - 1)) % nModels; SendFilters (m_nTrack); break;
-	case '{': case '}': T.nModel[1] = (T.nModel[1] + (c == '}' ? 1 : nModels - 1)) % nModels; SendFilters (m_nTrack); break;
-	case 'f': case 'F': T.fCut[0] = Clamp (T.fCut[0] + (c == 'F' ? 3.f : -3.f), 20.f, 135.f); SendFilters (m_nTrack); break;
-	case 'g': case 'G': T.fCut[1] = Clamp (T.fCut[1] + (c == 'G' ? 3.f : -3.f), 20.f, 135.f); SendFilters (m_nTrack); break;
-	case 'e': case 'E': T.fRes[0] = Clamp (T.fRes[0] + (c == 'E' ? 0.05f : -0.05f), 0.f, 1.f); SendFilters (m_nTrack); break;
-	case 'r': case 'R': T.fRes[1] = Clamp (T.fRes[1] + (c == 'R' ? 0.05f : -0.05f), 0.f, 1.f); SendFilters (m_nTrack); break;
-	case 'p': T.bParallel = !T.bParallel; SendFilters (m_nTrack); break;
+	}
+	case '[': case ']': SetVcf (t, 0, (float) (((int) Vcf (t, 0) + (c == ']' ? 1 : nModels - 1)) % nModels)); nShow = ScreenFilter; break;
+	case '{': case '}': SetVcf (t, 1, (float) (((int) Vcf (t, 1) + (c == '}' ? 1 : nModels - 1)) % nModels)); nShow = ScreenFilter; break;
+	case 'f': case 'F': SetVcf (t, 2, Clamp (Vcf (t, 2) + (c == 'F' ? 3.f : -3.f), 20.f, 135.f)); nShow = ScreenFilter; break;
+	case 'g': case 'G': SetVcf (t, 3, Clamp (Vcf (t, 3) + (c == 'G' ? 3.f : -3.f), 20.f, 135.f)); nShow = ScreenFilter; break;
+	case 'e': case 'E': SetVcf (t, 4, Clamp (Vcf (t, 4) + (c == 'E' ? 0.05f : -0.05f), 0.f, 1.f)); nShow = ScreenFilter; break;
+	case 'r': case 'R': SetVcf (t, 5, Clamp (Vcf (t, 5) + (c == 'R' ? 0.05f : -0.05f), 0.f, 1.f)); nShow = ScreenFilter; break;
+	case 'p': SetVcf (t, 6, Vcf (t, 6) > 0.5f ? 0.f : 1.f); nShow = ScreenFilter; break;
 
-	// track 1, osc440
+	// osc440 (tracks 1, 5): preset, style, octave; the bass (6): pattern, octave
 	case 'n': case 'N':
-		m_nPreset = (m_nPreset + (c == 'n' ? 1 : pyoko_preset_count () - 1)) % pyoko_preset_count ();
-		pyoko_load_preset (m_nPreset);
-		SendFilters (0);		// the preset resets the voice; keep its VCF as set here
+		if (!IsOsc (t)) return;
+		{
+			const int nc = pyoko_preset_count (), cur = pyoko_lane_preset (Lane (t));
+			float keep[7];
+			for (int k = 0; k < 7; k++) keep[k] = Vcf (t, k);
+			pyoko_load_preset_lane (Lane (t), ((cur < 0 ? 0 : cur) + (c == 'n' ? 1 : nc - 1)) % nc);
+			for (int k = 0; k < 7; k++) SetVcf (t, k, keep[k]);	// the preset resets the voice; keep its VCF
+		}
+		nShow = ScreenTrack;
 		break;
-	case 'c': m_nProg ^= 1; fl_wave_cfg (5, (float) m_nProg); break;
-	case 'y': m_nStyle = (m_nStyle + 1) % 3; SendSeq (0); break;
-	case 'o': case 'O': m_nOctave = ClampI (m_nOctave + (c == 'O' ? 1 : -1), -2, 2); fl_wave_cfg (1, (float) m_nOctave); break;
+	case 'y':
+		if (IsOsc (t))
+		{
+			m_nStyle[Lane (t)] = (m_nStyle[Lane (t)] + 1) % 3;
+			if (SeqOf (t) == 0) SetSeq (t, 0);
+		}
+		else if (t == 5) fl_trk_set (6, 29, (float) (((int) fl_trk_get (6, 29) + 1) % 4));
+		else if (t == 2) fl_drum_set (m_nDrumVoice, 0, fl_drum_get (m_nDrumVoice, 0) > 0.5f ? 0.f : 1.f);
+		else return;
+		nShow = ScreenTrack;
+		break;
+	case 'o': case 'O':
+		if (IsOsc (t))
+		{
+			fl_wave_sel (Lane (t));
+			fl_wave_cfg (1, (float) ClampI ((int) fl_wave_cfg_get (1) + (c == 'O' ? 1 : -1), -2, 2));
+			fl_wave_sel (0);
+		}
+		else if (t == 5) fl_trk_set (6, 28, (float) ClampI ((int) fl_trk_get (6, 28) + (c == 'O' ? 1 : -1), -2, 2));
+		else return;
+		nShow = ScreenTrack;
+		break;
 
-	// track 2, the sampler
-	case 'k': fl_smp_demo (); break;
-	case 'w': fl_smp_arm (2); m_pSmpName = "resampled"; pyoko_ui::Show (ScreenSampler, CTimer::GetClockTicks () / 1000);
-		UiSettings (); m_Logger.Write (FromKernel, LogNotice, "Resample armed: 2 bars from the next downbeat"); return;
-	case 'j': case 'J': m_fSmpPitch = Clamp (m_fSmpPitch + (c == 'J' ? 1.f : -1.f), -24.f, 24.f); fl_smp_set (2, m_fSmpPitch); break;
-	case 'm': m_bSmpOn = !m_bSmpOn; fl_smp_set (10, m_bSmpOn ? 1.f : 0.f); break;
+	// the samplers (2, 4): demo, resample, pitch; the drums (3): voice, its note
+	case 'k':
+		if (t != 1 && t != 3) return;
+		fl_smp_sel (t == 3); fl_smp_demo (); fl_smp_sel (0);
+		m_pSmpName[t == 3] = t == 3 ? "mallets" : "demo break";
+		nShow = ScreenTrack;
+		break;
+	case 'w':
+		if (t != 1 && t != 3) return;
+		fl_smp_sel (t == 3); fl_smp_arm (2); fl_smp_sel (0);
+		m_pSmpName[t == 3] = "resampled";
+		pyoko_ui::Show (ScreenTrack, nMs);
+		UiSettings ();
+		m_Logger.Write (FromKernel, LogNotice, "Resample armed: 2 bars from the next downbeat");
+		return;
+	case 'j': case 'J':
+		if (t == 1 || t == 3)
+		{
+			fl_smp_sel (t == 3);
+			fl_smp_set (2, Clamp (fl_smp_get (2) + (c == 'J' ? 1.f : -1.f), -24.f, 24.f));
+			fl_smp_sel (0);
+		}
+		else if (t == 2) fl_drum_set (m_nDrumVoice, 1, Clamp (fl_drum_get (m_nDrumVoice, 1) + (c == 'J' ? 1.f : -1.f), 20.f, 90.f));
+		else return;
+		nShow = ScreenTrack;
+		break;
+	case 'a': if (t != 2) return; m_nDrumVoice = (m_nDrumVoice + 1) % 4; nShow = ScreenTrack; break;
+	case 'A': if (t != 2) return; fl_drum_set (m_nDrumVoice, 6, fl_drum_get (m_nDrumVoice, 6) > 0.5f ? 0.f : 1.f); nShow = ScreenTrack; break;
 
 	// FX
-	case 'B': m_bBeads = !m_bBeads; fl_mod_set (3, 0, m_bBeads ? 1.f : 0.f); break;
-	case 'V': m_bVinyl = !m_bVinyl; fl_vin_set (0, m_bVinyl ? 1.f : 0.f); break;
-	case 'C': m_bVinRecon = !m_bVinRecon; fl_vin_set (6, m_bVinRecon ? 1.f : 0.f); break;
-	case 'h': case 'H': m_nVinComp = ClampI (m_nVinComp + (c == 'H' ? 8 : -8), 0, 127); fl_vin_set (1, (float) m_nVinComp); break;
-	case 'u': case 'U': m_nVinNoise = ClampI (m_nVinNoise + (c == 'U' ? 8 : -8), 0, 127); fl_vin_set (2, (float) m_nVinNoise); break;
-	case 'd': case 'D': m_nVinWow = ClampI (m_nVinWow + (c == 'D' ? 8 : -8), 0, 127); fl_vin_set (3, (float) m_nVinWow); break;
-	case '(': case ')': m_fVinIn = Clamp (m_fVinIn + (c == ')' ? 1.f : -1.f), -12.f, 18.f); fl_vin_set (4, m_fVinIn); break;
-	case '-': case '=': m_fVinOut = Clamp (m_fVinOut + (c == '=' ? 1.f : -1.f), -24.f, 12.f); fl_vin_set (5, m_fVinOut); break;
+	case 'B': fl_mod_set (3, 0, fl_get (20) > 0.5f ? 0.f : 1.f); nShow = ScreenFx; break;
+	case 'V': fl_vin_set (0, fl_get (30) > 0.5f ? 0.f : 1.f); nShow = ScreenVinyl; break;
+	case 'C': fl_vin_set (6, fl_get (36) > 0.5f ? 0.f : 1.f); nShow = ScreenVinyl; break;
+	case 'h': case 'H': fl_vin_set (1, (float) ClampI ((int) fl_get (31) + (c == 'H' ? 8 : -8), 0, 127)); nShow = ScreenVinyl; break;
+	case 'u': case 'U': fl_vin_set (2, (float) ClampI ((int) fl_get (32) + (c == 'U' ? 8 : -8), 0, 127)); nShow = ScreenVinyl; break;
+	case 'd': case 'D': fl_vin_set (3, (float) ClampI ((int) fl_get (33) + (c == 'D' ? 8 : -8), 0, 127)); nShow = ScreenVinyl; break;
+	case '(': case ')': fl_vin_set (4, Clamp (fl_get (34) + (c == ')' ? 1.f : -1.f), -12.f, 18.f)); nShow = ScreenVinyl; break;
+	case '-': case '=': fl_vin_set (5, Clamp (fl_get (35) + (c == '=' ? 1.f : -1.f), -24.f, 12.f)); nShow = ScreenVinyl; break;
 
-	case '\t': pyoko_ui::Next (1, CTimer::GetClockTicks () / 1000); UiSettings (); return;
+	case '\t': pyoko_ui::Next (1, nMs); UiSettings (); return;
 	case '?': PrintHelp (); return;
 	case 'i': break;
 	default: return;
 	}
-	// the display shows what the key changed
-	unsigned nMs = CTimer::GetClockTicks () / 1000;
-	if (c == '\0') {}
-	else if (strchr ("[]{}fFgGeErRp", c)) pyoko_ui::Show (ScreenFilter, nMs);
-	else if (strchr ("qzx,.vbncyoO12", c)) pyoko_ui::Show (m_nTrack ? ScreenSampler : ScreenSeq, nMs);
-	else if (strchr ("kwjJm", c)) pyoko_ui::Show (ScreenSampler, nMs);
-	else if (strchr ("VChHuUdD()-=", c)) pyoko_ui::Show (ScreenVinyl, nMs);
-	else if (c == 'B') pyoko_ui::Show (ScreenFx, nMs);
-	if (c == 'k') m_pSmpName = "demo break";
+	if (nShow) pyoko_ui::Show (nShow, nMs);
 	UiSettings ();
 	PrintStatus ();
 }
 
 void CKernel::UiState (TUiState &S)
 {
-	S.bPlaying = m_bPlaying; S.fBpm = m_fBpm; S.nSwing = m_nSwing; S.nTrack = m_nTrack;
-	for (int t = 0; t < 2; t++)
-	{
-		const TTrack &T = m_Track[t];
-		S.Track[t] = {T.nSeq, T.nSteps, T.nHits, T.nRot, {T.nModel[0], T.nModel[1]}, {T.fCut[0], T.fCut[1]},
-			      {T.fRes[0], T.fRes[1]}, T.bParallel ? true : false};
-	}
-	S.nPreset = m_nPreset; S.nProg = m_nProg; S.nStyle = m_nStyle; S.nOctave = m_nOctave;
-	S.nGate10 = 60; S.nVolume10 = 60;		// the lofi scene's gate 6.0 and volume +6 dB (no keys)
-	S.fSmpPitch = m_fSmpPitch; S.bSmpOn = m_bSmpOn; S.pSmpName = m_pSmpName;
-	S.bBeads = m_bBeads; S.bVinyl = m_bVinyl; S.bVinRecon = m_bVinRecon;
-	S.nVinComp = m_nVinComp; S.nVinNoise = m_nVinNoise; S.nVinWow = m_nVinWow;
-	S.fVinIn = m_fVinIn; S.fVinOut = m_fVinOut;
+	S.bPlaying = m_bPlaying; S.nTrack = m_nTrack; S.nDrumVoice = m_nDrumVoice;
+	S.pScene = pyoko_scene_name (m_nScene);
+	S.pSmpName[0] = m_pSmpName[0]; S.pSmpName[1] = m_pSmpName[1];
 }
 
 void CKernel::UiSettings (void)
@@ -456,40 +554,51 @@ void CKernel::PollDisplay (void)
 
 void CKernel::PrintStatus (void)
 {
-	m_Logger.Write (FromKernel, LogNotice, "%s %.0f BPM, swing %d%% | editing track %d",
-			m_bPlaying ? "playing" : "paused", (double) m_fBpm, m_nSwing, m_nTrack + 1);
-	for (int t = 0; t < 2; t++)
+	const int prog = (int) fl_wave_cfg_get (5);
+	m_Logger.Write (FromKernel, LogNotice, "%s | %s, %.0f BPM, swing %d%%, %s %s %s %s | editing track %d",
+			m_bPlaying ? "playing" : "paused", pyoko_scene_name (m_nScene), (double) fl_get (4),
+			(int) (fl_get (7) * 50.f + 50.5f), fl_chord_name (prog, 0), fl_chord_name (prog, 1),
+			fl_chord_name (prog, 2), fl_chord_name (prog, 3), m_nTrack + 1);
+	for (int t = 0; t < 6; t++)
 	{
-		const TTrack &T = m_Track[t];
+		int n, k, r;
+		Pattern (t, n, k, r);
 		CString Src;
-		if (t == 0)
-			Src.Format ("osc440 %s / %s, %s, %s, oct %d", pyoko_preset_group (m_nPreset), pyoko_preset_name (m_nPreset),
-				    kProgName[m_nProg], kStyleName[m_nStyle], m_nOctave);
-		else
-			Src.Format ("sampler %s, pitch %.0f st", m_bSmpOn ? "on" : "muted", (double) m_fSmpPitch);
-		m_Logger.Write (FromKernel, LogNotice, "%c %d: %s | %s E(%d,%d)+%d", t == m_nTrack ? '>' : ' ', t + 1,
-				(const char *) Src, kSeqName[T.nSeq], T.nHits, T.nSteps, T.nRot);
-		m_Logger.Write (FromKernel, LogNotice, "     VCF %s: 1 %s %.0f res %.2f, 2 %s %.0f res %.2f",
-				T.bParallel ? "parallel" : "series", fl_filter_name (T.nModel[0]), (double) T.fCut[0], (double) T.fRes[0],
-				fl_filter_name (T.nModel[1]), (double) T.fCut[1], (double) T.fRes[1]);
+		if (IsOsc (t))
+		{
+			const int pre = pyoko_lane_preset (Lane (t));
+			fl_wave_sel (Lane (t)); int oct = (int) fl_wave_cfg_get (1); fl_wave_sel (0);
+			Src.Format ("%s / %s, %s, oct %d", pre >= 0 ? pyoko_preset_group (pre) : "-", pre >= 0 ? pyoko_preset_name (pre) : "-",
+				    kStyleName[m_nStyle[Lane (t)]], oct);
+		}
+		else if (t == 1 || t == 3)
+		{
+			fl_smp_sel (t == 3); float pitch = fl_smp_get (2); fl_smp_sel (0);
+			Src.Format ("%s, pitch %d st", m_pSmpName[t == 3], (int) pitch);
+		}
+		else if (t == 2) Src.Format ("editing the %s (E(%d,%d)+%d)", kVoiceName[m_nDrumVoice], k, n, r);
+		else Src.Format ("%s, oct %d", kPatternName[(int) fl_trk_get (6, 29) & 3], (int) fl_trk_get (6, 28));
+		m_Logger.Write (FromKernel, LogNotice, "%c %d %-9s %-3s %s | %s%s | VCF %s %.0f / %s %.0f", t == m_nTrack ? '>' : ' ',
+				t + 1, kTrackName[t], TrackOn (t) ? "on" : "off", (const char *) Src, kSeqName[SeqOf (t)],
+				t == 2 ? "" : "", fl_filter_name ((int) Vcf (t, 0)), (double) Vcf (t, 2),
+				fl_filter_name ((int) Vcf (t, 1)), (double) Vcf (t, 3));
 	}
 	m_Logger.Write (FromKernel, LogNotice, "  FX: Beads %s | Vinyl Sim %s, comp %d (%s), noise %d, wow %d, in %.0f dB, out %.0f dB",
-			m_bBeads ? "on" : "off", m_bVinyl ? "on" : "off", m_nVinComp, m_bVinRecon ? "reconstructed" : "firmware",
-			m_nVinNoise, m_nVinWow, (double) m_fVinIn, (double) m_fVinOut);
+			fl_get (20) > 0.5f ? "on" : "off", fl_get (30) > 0.5f ? "on" : "off", (int) fl_get (31),
+			fl_get (36) > 0.5f ? "reconstructed" : "firmware", (int) fl_get (32), (int) fl_get (33),
+			(double) fl_get (34), (double) fl_get (35));
 }
 
 void CKernel::PrintHelp (void)
 {
 	m_Logger.Write (FromKernel, LogNotice,
-		"Keys: space play/pause, L lofi scene, t/T tempo, s/S swing, 1/2 edit track, i status, ? help");
+		"Keys: space play/pause, l/L scene -/+, t/T tempo, s/S swing, c chords, 1-6 edit track, Tab screen, i status, ? help");
 	m_Logger.Write (FromKernel, LogNotice,
-		"Track: q sequencer (Euclid/Marbles/shift), z/x hits, ,/. steps, v/b rotate, [ ] filter 1 model, { } filter 2 model, "
+		"Track: m on/off, q sequencer (Euclid/Marbles/shift), z/x hits, ,/. steps, v/b rotate, [ ] { } filter models, "
 		"f/F g/G cutoffs, e/E r/R resonances, p series/parallel");
 	m_Logger.Write (FromKernel, LogNotice,
-		"Osc: n/N preset, c chords, y chords/arp/bass, o/O octave | Sampler: k demo break, w resample 2 bars, j/J pitch, "
-		"m mute");
-	m_Logger.Write (FromKernel, LogNotice,
-		"Display: Tab next screen (SEQ, FILTER, FX, VINYL)");
+		"Osc (1, 5): n/N preset, y chords/arp/bass, o/O octave | Samplers (2, 4): k demo, w resample, j/J pitch | "
+		"Drums (3): a voice, A voice on/off, y model, j/J tune | Bass (6): y pattern, o/O octave");
 	m_Logger.Write (FromKernel, LogNotice,
 		"FX: B Beads on/off | V Vinyl Sim on/off, h/H comp, u/U noise, d/D wow, ( ) input dB, - = output dB, "
 		"C compressor firmware/reconstructed");

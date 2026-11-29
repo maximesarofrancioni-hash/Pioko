@@ -29,6 +29,12 @@ void scr_smp_pos (int a, int b, int c, int d);
 int16_t *scr_smp_bounds (int n);
 void scr_smp_lane (int n, int k, int r, int on);
 void scr_beads_state (int time, int size, int dens, int pitch, int freeze, int in, int out);
+void scr_drum (int v, int n, int k, int r, int on, int model);
+void scr_drum_hit (int v, uint32_t now);
+void scr_drum_sel (int v);
+void scr_bass_lane (int n, int k, int r, int on);
+void scr_bass_step (int step, int note);
+void scr_bass_cur (int note);
 }
 
 namespace {
@@ -37,7 +43,7 @@ namespace {
 enum { S_SCREEN = 0, S_PLAYING = 2, S_BPM = 3, S_STEP = 6, S_BAR = 7, S_SEL = 15, S_BOOT = 18,
        S_V_ON = 19, S_V_MODE = 20, S_V_COMP = 21, S_V_NOISE = 22, S_V_WOW = 23, S_V_IN = 24, S_V_GR = 25,
        S_W_HELD = 31, S_E_GATE = 35, S_F_SVF = 39, S_F_LAD = 40, S_F_RES = 41, S_F_DRV = 42, S_F_PAR = 43,
-       S_F_SVFN = 44, S_F_LADN = 45, S_P_MODE = 48, S_P_OCT = 49, S_P_VOL = 50, S_P_ON = 51, S_FX_BON = 57 };
+       S_F_SVFN = 44, S_F_LADN = 45, S_P_MODE = 48, S_P_OCT = 49, S_P_VOL = 50, S_P_ON = 51, S_FX_BON = 57, S_TRK = 58 };
 
 int nScreen = ScreenSeq;
 int nTrackShown = 0;
@@ -81,8 +87,6 @@ void Foot (int i, const char *pLabel, const char *pValue)
 	Copy (b); scr_foot (i);
 }
 void FootInt (int i, const char *pLabel, int v, bool bSign = false) { char b[12]; Int (b, v, bSign); Foot (i, pLabel, b); }
-
-const char *const kSeqShort[3] = { "EUC", "MRB", "SHF" };
 
 // ---- the FILTER graph: the models' transfer functions, as the page draws them
 struct Cx { float r, i; };
@@ -141,24 +145,63 @@ void Family (char *out, const char *name)
 	Upper (out, b, 34);
 }
 
-void FilterScreen (const TUiState &S, unsigned now)
+const char *const kSeqShort[3] = { "EUC", "MRB", "SHF" };
+
+int TrackScreen (int t) { static const int k[6] = { ScreenSeq, ScreenSampler, ScreenDrums, ScreenSampler, ScreenSeq, ScreenBass }; return k[t % 6]; }
+bool IsTrackScreen (int n) { return n == ScreenSeq || n == ScreenSampler || n == ScreenDrums || n == ScreenBass || n == ScreenFilter; }
+int Lane (int t) { return t == 4 ? 1 : 0; }			// osc440 tracks 1 and 5
+int Smp (int t) { return t == 3 ? 1 : 0; }			// samplers 2 and 4
+int VcfTrack (int t) { return t + 1; }				// fl_trk_set's numbering: 2, 3, 4, 6
+
+// a track's two filters, from the engine
+struct TVcf { int m[2]; float c[2], r[2], drive; bool par, open[2]; };
+TVcf Vcf (int t)
 {
-	const int t = nTrackShown;
-	const TUiTrack &T = S.Track[t];
-	const float drive = t == 0 ? fl_wave_get (9) : 1.f;
-	bool open[2] = { T.fCut[0] >= 135.f && T.fRes[0] == 0.f, false };
-	if (t == 1) open[1] = T.fCut[1] >= 135.f && T.fRes[1] == 0.f;
+	TVcf V;
+	if (t == 0 || t == 4)
+	{
+		fl_wave_sel (Lane (t));
+		V.m[0] = (int) fl_wave_get (20); V.m[1] = (int) fl_wave_get (21);
+		V.c[0] = fl_wave_get (2); V.c[1] = fl_wave_get (7); V.r[0] = fl_wave_get (3); V.r[1] = fl_wave_get (8);
+		V.drive = fl_wave_get (9); V.par = fl_wave_get (12) > 0.5f;
+		fl_wave_sel (0);
+		V.open[0] = V.c[0] >= 135.f && V.r[0] == 0.f; V.open[1] = false;	// osc440 leaves filter 1 out when open
+	}
+	else
+	{
+		const int k = VcfTrack (t);
+		V.m[0] = (int) fl_trk_get (k, 10); V.m[1] = (int) fl_trk_get (k, 11);
+		V.c[0] = fl_trk_get (k, 12); V.c[1] = fl_trk_get (k, 13); V.r[0] = fl_trk_get (k, 14); V.r[1] = fl_trk_get (k, 15);
+		V.par = fl_trk_get (k, 16) > 0.5f; V.drive = fl_trk_get (k, 17);
+		const float env = fl_trk_get (k, 18);
+		for (int j = 0; j < 2; j++) V.open[j] = V.c[j] >= 135.f && V.r[j] == 0.f && env == 0.f;
+	}
+	return V;
+}
+int SeqOf (int t)
+{
+	if (t == 0 || t == 4)
+	{
+		fl_wave_sel (Lane (t)); int m = (int) fl_wave_cfg_get (0); fl_wave_sel (0);
+		return m == 4 ? 1 : m == 3 ? 2 : 0;
+	}
+	return (int) fl_trk_get (VcfTrack (t), 2);
+}
+
+void FilterScreen (int t, unsigned now)
+{
+	const TVcf V = Vcf (t);
 	scr_set (S_SEL, t, now);
 	char b[40];
-	Family (b, fl_filter_name (T.nModel[0])); Str (0, b);
-	Family (b, fl_filter_name (T.nModel[1])); Str (1, b);
-	scr_set (S_F_SVF, open[0] ? 0 : Round (NoteHz (T.fCut[0])), now);
-	scr_set (S_F_LAD, open[1] ? 0 : Round (NoteHz (T.fCut[1])), now);
-	scr_set (S_F_SVFN, Round (T.fCut[0]), now);
-	scr_set (S_F_LADN, Round (T.fCut[1]), now);
-	scr_set (S_F_RES, Round (T.fRes[1] * 100.f), now);
-	scr_set (S_F_DRV, Round (drive * 10.f), now);
-	scr_set (S_F_PAR, T.bParallel ? 1 : 0, now);
+	Family (b, fl_filter_name (V.m[0])); Str (0, b);
+	Family (b, fl_filter_name (V.m[1])); Str (1, b);
+	scr_set (S_F_SVF, V.open[0] ? 0 : Round (NoteHz (V.c[0])), now);
+	scr_set (S_F_LAD, V.open[1] ? 0 : Round (NoteHz (V.c[1])), now);
+	scr_set (S_F_SVFN, Round (V.c[0]), now);
+	scr_set (S_F_LADN, Round (V.c[1]), now);
+	scr_set (S_F_RES, Round (V.r[1] * 100.f), now);
+	scr_set (S_F_DRV, Round (V.drive * 10.f), now);
+	scr_set (S_F_PAR, V.par ? 1 : 0, now);
 	uint8_t *o = scr_resp (1);
 	const int ncol = scr_ncol (), gh = scr_gh ();
 	for (int i = 0; i < ncol && i < 64; i++)
@@ -166,48 +209,66 @@ void FilterScreen (const TUiState &S, unsigned now)
 		float f = 30.f * powf (16000.f / 30.f, (float) (i * 4) / 145.f);
 		Cx h[2];
 		for (int j = 0; j < 2; j++)
-			h[j] = open[j] ? C (1, 0) : Resp (kFType[T.nModel[j] % 27], f, NoteHz (T.fCut[j]), T.fRes[j]);
-		Cx hh = T.bParallel ? C ((h[0].r + h[1].r) / 2, (h[0].i + h[1].i) / 2) : Mul (h[0], h[1]);
+			h[j] = V.open[j] ? C (1, 0) : Resp (kFType[V.m[j] % 27], f, NoteHz (V.c[j]), V.r[j]);
+		Cx hh = V.par ? C ((h[0].r + h[1].r) / 2, (h[0].i + h[1].i) / 2) : Mul (h[0], h[1]);
 		float db = 10.f * log10f (Mag (hh) + 1e-12f);
 		int px = Round ((db + 36.f) / 48.f * (float) gh);
 		o[i] = (uint8_t) (px < 0 ? 0 : px > gh ? gh : px);
 	}
-	// the page's MODEL page: CT1 RS1 CT2 RS2 | MD1 MD2 RTE DRV
-	FootInt (0, "CT1", Round (T.fCut[0])); FootInt (1, "RS1", Round (T.fRes[0] * 100.f));
-	FootInt (2, "CT2", Round (T.fCut[1])); FootInt (3, "RS2", Round (T.fRes[1] * 100.f));
-	FootInt (4, "MD1", T.nModel[0] + 1); FootInt (5, "MD2", T.nModel[1] + 1);
-	Foot (6, "RTE", T.bParallel ? "PAR" : "SER");
-	char d[8]; int dv = Round (drive * 10.f); char *p = Int (d, dv / 10); *p++ = '.'; Int (p, dv % 10);
+	FootInt (0, "CT1", Round (V.c[0])); FootInt (1, "RS1", Round (V.r[0] * 100.f));
+	FootInt (2, "CT2", Round (V.c[1])); FootInt (3, "RS2", Round (V.r[1] * 100.f));
+	FootInt (4, "MD1", V.m[0] + 1); FootInt (5, "MD2", V.m[1] + 1);
+	Foot (6, "RTE", V.par ? "PAR" : "SER");
+	char d[8]; int dv = Round (V.drive * 10.f); char *p = Int (d, dv / 10); *p++ = '.'; Int (p, dv % 10);
 	Foot (7, "DRV", d);
 }
 
-void SeqScreen (const TUiState &S, unsigned now)
+void Lane4 (int seq, int hits, int steps, int rot, unsigned now)
 {
-	const TUiTrack &T = S.Track[0];
-	char b[40];
-	Upper (b, pyoko_preset_name (S.nPreset), 20); Str (5, b);
-	Upper (b, pyoko_preset_group (S.nPreset), 14); Str (9, b);
-	Str (11, S.nProg ? "FMAJ9|EM9|DM9|CMAJ9" : "AM|F|C|G");
-	// the lane's style: chords / arp / bass, or the sequencer standing in for it
-	int mode = T.nSeq == 1 ? 4 : T.nSeq == 2 ? 3 : S.nStyle;
-	scr_set (S_P_MODE, mode, now);
-	scr_set (S_P_OCT, S.nOctave, now);
-	scr_set (S_P_ON, 1, now);
-	scr_set (S_P_VOL, S.nVolume10, now);
-	scr_set (S_E_GATE, S.nGate10, now);
-	scr_wlane (T.nSteps, T.nHits, T.nRot);
-	static const char *const kSty[3] = { "CHD", "ARP", "BAS" };
-	Foot (0, "SEQ", kSeqShort[T.nSeq]); Foot (1, "STY", kSty[S.nStyle % 3]);
-	FootInt (2, "OCT", S.nOctave, true);
-	char g[8]; char *p = Int (g, S.nGate10 / 10); *p++ = '.'; Int (p, S.nGate10 % 10); Foot (3, "GAT", g);
-	FootInt (4, "HIT", T.nHits); FootInt (5, "STP", T.nSteps); FootInt (6, "ROT", T.nRot); FootInt (7, "BPM", Round (S.fBpm));
+	Foot (0, "SEQ", kSeqShort[seq % 3]);
+	FootInt (4, "HIT", hits); FootInt (5, "STP", steps); FootInt (6, "ROT", rot); FootInt (7, "BPM", Round (fl_get (4)));
+	(void) now;
 }
 
-void SamplerScreen (const TUiState &S, unsigned now)
+void SeqScreen (int t, unsigned now)
 {
-	const TUiTrack &T = S.Track[1];
+	const int lane = Lane (t), prog = (int) fl_wave_cfg_get (5);
+	fl_wave_sel (lane);
+	const int mode = (int) fl_wave_cfg_get (0), oct = (int) fl_wave_cfg_get (1);
+	const int gate10 = Round (fl_wave_cfg_get (2) * 10.f), vol10 = Round (fl_wave_cfg_get (3) * 10.f);
+	const bool on = fl_wave_cfg_get (4) < 0.5f;
+	const int steps = (int) fl_wave_cfg_get (6), hits = (int) fl_wave_cfg_get (7), rot = (int) fl_wave_cfg_get (8);
+	fl_wave_sel (0);
+	char b[40];
+	const int pre = pyoko_lane_preset (lane);
+	Upper (b, pre >= 0 ? pyoko_preset_name (pre) : "OSC440", 20); Str (5, b);
+	Upper (b, pre >= 0 ? pyoko_preset_group (pre) : "", 14); Str (9, b);
+	char ch[40], *p = ch;
+	for (int i = 0; i < 4; i++) { if (i) *p++ = '|'; p = Cat (p, fl_chord_name (prog, i)); }
+	Str (11, ch);
+	scr_set (S_P_MODE, mode, now);
+	scr_set (S_P_OCT, oct, now);
+	scr_set (S_P_ON, on ? 1 : 0, now);
+	scr_set (S_P_VOL, vol10, now);
+	scr_set (S_E_GATE, gate10, now);
+	scr_wlane (steps, hits, rot);
+	static const char *const kSty[5] = { "CHD", "ARP", "BAS", "CHD", "CHD" };
+	Lane4 (SeqOf (t), hits, steps, rot, now);
+	Foot (1, "STY", kSty[mode % 5]);
+	FootInt (2, "OCT", oct, true);
+	char g[8]; p = Int (g, gate10 / 10); *p++ = '.'; Int (p, gate10 % 10); Foot (3, "GAT", g);
+}
+
+void SamplerScreen (int t, const TUiState &S, unsigned now)
+{
+	const int which = Smp (t);
+	fl_smp_sel (which);
 	const float *si = fl_smp_info ();
 	int len = (int) si[7], nb = (int) si[10];
+	const float pitch = fl_smp_get (2);
+	const bool on = fl_smp_get (10) > 0.5f, vari = fl_smp_get (15) < 0.5f;
+	const int steps = (int) fl_smp_get (11), hits = (int) fl_smp_get (12), rot = (int) fl_smp_get (13);
+	fl_smp_sel (0);
 	char sub[48], *p = sub;
 	if (len > 0)
 	{
@@ -216,30 +277,67 @@ void SamplerScreen (const TUiState &S, unsigned now)
 	}
 	else p = Cat (p, "-  ");
 	p = Cat (p, "AUTO "); p = Int (p, nb); p = Cat (p, "  ");
-	p = Int (p, Round (S.fSmpPitch), true); p = Cat (p, " VARI");
-	char name[24]; Upper (name, S.pSmpName ? S.pSmpName : "SAMPLE", 20);
+	p = Int (p, Round (pitch), true); p = Cat (p, vari ? " VARI" : " KEEP");
+	char name[24]; Upper (name, S.pSmpName[which] ? S.pSmpName[which] : "SAMPLE", 20);
 	MText (0, name); MText (1, sub);
-	scr_smp_lane (T.nSteps, T.nHits, T.nRot, S.bSmpOn ? 1 : 0);
-	Foot (0, "SEQ", kSeqShort[T.nSeq]); FootInt (1, "PIT", Round (S.fSmpPitch), true);
-	Foot (2, "ON", S.bSmpOn ? "ON" : "MUTE"); FootInt (3, "SWG", S.nSwing);
-	FootInt (4, "HIT", T.nHits); FootInt (5, "STP", T.nSteps); FootInt (6, "ROT", T.nRot); FootInt (7, "BPM", Round (S.fBpm));
+	scr_smp_lane (steps, hits, rot, on ? 1 : 0);
+	Lane4 (SeqOf (t), hits, steps, rot, now);
+	FootInt (1, "PIT", Round (pitch), true);
+	Foot (2, "ON", on ? "ON" : "MUTE"); FootInt (3, "LVL", Round (fl_smp_get (3) * 100.f));
 }
 
-void FxScreens (const TUiState &S, unsigned now)
+void DrumScreen (const TUiState &S, unsigned now)
 {
-	scr_set (S_FX_BON, S.bBeads ? 1 : 0, now);
-	scr_set (S_V_ON, S.bVinyl ? 1 : 0, now);
-	scr_set (S_V_MODE, S.bVinRecon ? 1 : 0, now);
-	scr_set (S_V_COMP, S.nVinComp, now);
-	scr_set (S_V_NOISE, S.nVinNoise, now);
-	scr_set (S_V_WOW, S.nVinWow, now);
-	scr_set (S_V_IN, Round (S.fVinIn * 10.f), now);
-	// Beads at the lofi scene's settings (the keys only switch it): time .5, size .5, density .5, pitch 0
+	static const char *const kVoice[4] = { "KCK", "SNR", "HAT", "OPN" };
+	for (int v = 0; v < 4; v++)
+		scr_drum (v, (int) fl_drum_get (v, 7), (int) fl_drum_get (v, 8), (int) fl_drum_get (v, 9),
+			  fl_drum_get (v, 6) > 0.5f && fl_trk_get (3, 0) > 0.5f ? 1 : 0, (int) fl_drum_get (v, 0));
+	const int v = S.nDrumVoice & 3;
+	scr_drum_sel (v);
+	char sub[48], *p = sub;
+	p = Cat (p, fl_trk_get (3, 0) > 0.5f ? "" : "OFF  ");
+	char sc[24]; Upper (sc, S.pScene ? S.pScene : "", 20); Cat (p, sc);
+	MText (0, "DRUMS"); MText (1, sub);
+	Foot (0, "SEQ", kSeqShort[SeqOf (2) % 3]); Foot (1, "VOC", kVoice[v]);
+	static const char *const kModel[4][2] = { { "ANA", "SYN" }, { "ANA", "SYN" }, { "SQR", "RNG" }, { "SQR", "RNG" } };
+	Foot (2, "MDL", kModel[v][(int) fl_drum_get (v, 0) & 1]); FootInt (3, "NOT", Round (fl_drum_get (v, 1)));
+	FootInt (4, "HIT", (int) fl_drum_get (v, 8)); FootInt (5, "STP", (int) fl_drum_get (v, 7));
+	FootInt (6, "ROT", (int) fl_drum_get (v, 9)); FootInt (7, "DEC", Round (fl_drum_get (v, 3) * 100.f));
+	(void) now;
+}
+
+void BassScreen (unsigned now)
+{
+	static const char *const kPat[4] = { "ROOT", "OCTAVES", "ROOT-5TH", "ARP" };
+	static const char *const kPatS[4] = { "ROT", "OCT", "5TH", "ARP" };
+	const bool on = fl_trk_get (6, 0) > 0.5f;
+	const int pat = (int) fl_trk_get (6, 29) & 3, oct = (int) fl_trk_get (6, 28);
+	const int steps = (int) fl_trk_get (6, 30), hits = (int) fl_trk_get (6, 31), rot = (int) fl_trk_get (6, 32);
+	scr_bass_lane (steps, hits, rot, on ? 1 : 0);
+	char sub[48], *p = sub;
+	p = Cat (p, on ? "" : "OFF  "); p = Cat (p, kPat[pat]); p = Cat (p, "  OCT "); p = Int (p, oct, true);
+	p = Cat (p, fl_trk_get (6, 20) > 0.5f ? "  SQUARE" : "  SAW");
+	MText (0, "BASS"); MText (1, sub);
+	Lane4 (SeqOf (5), hits, steps, rot, now);
+	Foot (1, "PAT", kPatS[pat]); FootInt (2, "OCT", oct, true); FootInt (3, "GLD", Round (fl_trk_get (6, 22)));
+}
+
+void FxScreens (unsigned now)
+{
+	const bool beads = fl_get (20) > 0.5f, vin = fl_get (30) > 0.5f, recon = fl_get (36) > 0.5f;
+	const int comp = Round (fl_get (31)), noise = Round (fl_get (32)), wow = Round (fl_get (33));
+	scr_set (S_FX_BON, beads ? 1 : 0, now);
+	scr_set (S_V_ON, vin ? 1 : 0, now);
+	scr_set (S_V_MODE, recon ? 1 : 0, now);
+	scr_set (S_V_COMP, comp, now);
+	scr_set (S_V_NOISE, noise, now);
+	scr_set (S_V_WOW, wow, now);
+	scr_set (S_V_IN, Round (fl_get (34) * 10.f), now);
 	scr_beads_state (50, 50, 50, 50, 0, 0, 0);
-	FootInt (0, "CMP", S.nVinComp); FootInt (1, "NOI", S.nVinNoise); FootInt (2, "WOW", S.nVinWow);
-	FootInt (3, "IN", Round (S.fVinIn), true);
-	Foot (4, "BDS", S.bBeads ? "ON" : "OFF"); Foot (5, "VNL", S.bVinyl ? "ON" : "OFF");
-	FootInt (6, "OUT", Round (S.fVinOut), true); Foot (7, "CMP", S.bVinRecon ? "REC" : "FW");
+	FootInt (0, "CMP", comp); FootInt (1, "NOI", noise); FootInt (2, "WOW", wow);
+	FootInt (3, "IN", Round (fl_get (34)), true);
+	Foot (4, "BDS", beads ? "ON" : "OFF"); Foot (5, "VNL", vin ? "ON" : "OFF");
+	FootInt (6, "OUT", Round (fl_get (35)), true); Foot (7, "CMP", recon ? "REC" : "FW");
 }
 
 }	// namespace
@@ -255,42 +353,66 @@ void Init (unsigned now)
 
 int Shown (void) { return nScreen; }
 
-void Show (int n, unsigned now) { nScreen = n; scr_set (S_SCREEN, n, now); }
+void Show (int n, unsigned now)
+{
+	if (n == ScreenTrack) n = TrackScreen (nTrackShown);
+	nScreen = n;
+	scr_set (S_SCREEN, n, now);
+}
 
 void Next (int nDir, unsigned now)
 {
-	// SEQ (the track's), FILTER, FX, VINYL
-	static const int kOrder[4] = { ScreenSeq, ScreenFilter, ScreenFx, ScreenVinyl };
+	// the track's screen, FILTER, FX, VINYL
+	const int kOrder[4] = { TrackScreen (nTrackShown), ScreenFilter, ScreenFx, ScreenVinyl };
 	int i = 0;
-	for (int k = 0; k < 4; k++) if (kOrder[k] == (nScreen == ScreenSampler ? ScreenSeq : nScreen)) i = k;
-	i = (i + nDir + 4) % 4;
-	int n = kOrder[i];
-	if (n == ScreenSeq && nTrackShown == 1) n = ScreenSampler;
-	Show (n, now);
+	for (int k = 0; k < 4; k++) if (kOrder[k] == nScreen) i = k;
+	Show (kOrder[(i + nDir + 4) % 4], now);
 }
 
 void Settings (const TUiState &S, unsigned now)
 {
+	// a track screen follows the edited track
+	if (nTrackShown != S.nTrack && IsTrackScreen (nScreen) && nScreen != ScreenFilter)
+	{
+		nTrackShown = S.nTrack;
+		Show (ScreenTrack, now);
+	}
 	nTrackShown = S.nTrack;
-	if (nScreen == ScreenSeq && S.nTrack == 1) Show (ScreenSampler, now);
-	if (nScreen == ScreenSampler && S.nTrack == 0) Show (ScreenSeq, now);
-	scr_set (S_BPM, Round (S.fBpm), now);
+	scr_set (S_TRK, IsTrackScreen (nScreen) ? S.nTrack + 1 : 0, now);
+	scr_set (S_BPM, Round (fl_get (4)), now);
 	scr_set (S_PLAYING, S.bPlaying ? 1 : 0, now);
 	switch (nScreen)
 	{
-	case ScreenFilter: FilterScreen (S, now); break;
-	case ScreenSeq: SeqScreen (S, now); break;
-	case ScreenSampler: SamplerScreen (S, now); break;
-	default: FxScreens (S, now); break;
+	case ScreenFilter: FilterScreen (S.nTrack, now); break;
+	case ScreenSeq: SeqScreen (S.nTrack, now); break;
+	case ScreenSampler: SamplerScreen (S.nTrack, S, now); break;
+	case ScreenDrums: DrumScreen (S, now); break;
+	case ScreenBass: BassScreen (now); break;
+	default: FxScreens (now); break;
 	}
 }
 
 void Live (const TUiState &S, unsigned now)
 {
 	scr_set (S_PLAYING, S.bPlaying ? 1 : 0, now);
-	scr_set (S_STEP, (fl_step () + 15) % 16, now);	// the step playing (fl_step is the next one)
+	const int step = (fl_step () + 15) % 16;		// the step playing (fl_step is the next one)
+	scr_set (S_STEP, step, now);
 	scr_set (S_BAR, fl_bar (), now);
-	scr_set (S_W_HELD, fl_wave_held (), now);
+	const float *ti = fl_trk_info ();
+	if (nScreen == ScreenSeq)
+		scr_set (S_W_HELD, Lane (S.nTrack) ? (int) ti[7] : fl_wave_held (), now);
+	// the drums' hits light their names; the bass's notes fill its roll, step by step
+	static unsigned nDrum[4], nBass, nLastStep = 99;
+	for (int v = 0; v < 4; v++)
+		if ((unsigned) ti[v] != nDrum[v]) { nDrum[v] = (unsigned) ti[v]; scr_drum_hit (v, now); }
+	if ((unsigned) step != nLastStep)
+	{
+		nLastStep = (unsigned) step;
+		bool hit = (unsigned) ti[4] != nBass;
+		nBass = (unsigned) ti[4];
+		scr_bass_step (step, hit ? (int) ti[5] : -1);
+	}
+	scr_bass_cur (ti[6] > 0.5f ? (int) ti[5] : -1);
 	if (nScreen == ScreenVinyl)
 	{
 		float g = fl_vin_gain ();
@@ -300,20 +422,24 @@ void Live (const TUiState &S, unsigned now)
 	}
 	if (nScreen == ScreenSampler)
 	{
+		const int which = Smp (S.nTrack);
+		fl_smp_sel (which);
 		const float *si = fl_smp_info ();
 		int len = (int) si[7], nb = (int) si[10];
 		const int cols = scr_smp_cols ();
-		static int nLastLen = -2, nLastNb = -1;
-		if (len != nLastLen || nb != nLastNb)		// the overview, when the sample changes
+		static int nLastLen = -2, nLastNb = -1, nLastWhich = -1;
+		if (len != nLastLen || nb != nLastNb || which != nLastWhich)	// the overview, when the sample changes
 		{
 			memcpy (scr_smp_ov (), fl_smp_overview (cols), (size_t) cols);
-			nLastLen = len; nLastNb = nb;
+			nLastLen = len; nLastNb = nb; nLastWhich = which;
 		}
-		scr_smp_state (len, 0, 1000, 16, 1, (int) si[4], (int) si[5], Round (si[6] * 1000.f));
+		scr_smp_state (len, Round (fl_smp_get (0) * 1000.f), Round (fl_smp_get (1) * 1000.f), 16, 1, (int) si[4],
+			       (int) si[5], Round (si[6] * 1000.f));
 		auto P = [] (float v) { return v < 0.f ? -1 : Round (v * 1000.f); };
 		scr_smp_pos (P (si[0]), P (si[1]), P (si[2]), P (si[3]));
 		int16_t *b = scr_smp_bounds (nb);
 		for (int i = 0; i <= nb && i <= 16; i++) b[i] = (int16_t) Round (si[11 + i] * 1000.f);
+		fl_smp_sel (0);
 	}
 }
 

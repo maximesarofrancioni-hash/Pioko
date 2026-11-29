@@ -6,7 +6,7 @@
 #define QUEUE_FRAMES     768    // write queue: 16 ms. Lower = less latency, more underrun risk
 
 // Buttons to GND (internal pull-ups). Set to 0 to disable.
-#define PIN_NEXT_PRESET  17     // physical pin 11: track 1's next osc440 preset
+#define PIN_NEXT_PRESET  17     // physical pin 11: the next scene
 #define PIN_PLAY         27     // physical pin 13: play / pause
 
 // sampler memory: mono float frames, from the heap. 16 M frames = 64 MB = 6.3 min at 44.1 kHz.

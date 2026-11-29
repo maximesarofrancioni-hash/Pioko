@@ -18,8 +18,12 @@ int pyoko_preset_find(const char *group, const char *name)
     return -1;
 }
 
+static int s_lanePreset[2] = {-1, -1};
+int pyoko_lane_preset(int lane) { return s_lanePreset[lane & 1]; }
+
 void pyoko_load_preset_lane(int lane, int i)
 {
+    s_lanePreset[lane & 1] = i;
     fl_wave_sel(lane);
     pyoko_load_preset(i);
     fl_wave_sel(0);
@@ -41,7 +45,7 @@ void pyoko_scene_lofi()
     fl_set(4, 78.f);                          // tempo
     fl_set(7, (62.f - 50.f) / 50.f);          // swing 62%
     // track 1: the e-piano on the 9th chords, Euclid, 3 hits a bar
-    pyoko_load_preset(pyoko_preset_find("bedroom_pop", "e-piano"));
+    pyoko_load_preset_lane(0, pyoko_preset_find("bedroom_pop", "e-piano"));
     fl_wave_cfg(0, 0);                        // Euclid, chords
     fl_wave_cfg(5, 1);                        // Fmaj9 Em9 Dm9 Cmaj9
     fl_wave_cfg(4, 0);                        // the lane on
@@ -141,6 +145,7 @@ void Start(float bpm, float swingPct, int prog)
     fl_wave_cfg(5, (float)prog);
     fl_trk_set(2, 0, 0.f);                  // the scene turns on what it uses
     fl_wave_sel(0); fl_wave_cfg(4, 1.f);
+    fl_mod_set(3, 0, 0.f);                  // Beads too
 }
 
 // 90 BPM, swung: an analog kit (kick on 1, the and of 2, the and of 3; snare on 2 and 4), the e-piano on jazzy
@@ -162,7 +167,7 @@ void BoomBap()
     fl_trk_set(4, 2, 2.f);                  // the mallet chops on the shift register
     fl_mod_set(0, 0, 8.f); fl_mod_set(0, 1, 0.1f); fl_mod_set(0, 4, 0.f);
     Vcf(4, 17, 4, 105.f, 0.1f, 135.f, 0.f, 0.f, 200.f, 1.f, false);
-    Vinyl(true, 70, 40, 25, -9.f, -6.f);
+    Vinyl(true, 70, 40, 25, -12.f, -5.f);
 }
 
 // 122 BPM: four on the floor, a synthetic clap on 2 and 4, open hats on the off-beats, supersaw chord stabs on the
@@ -170,9 +175,9 @@ void BoomBap()
 void DeepHouse()
 {
     Start(122.f, 54.f, chords::kHouse);
-    Osc(0, "supersaw_ring_house", "chords", 0, 0, 16, 3, 2, 0.8f, 0.f);
+    Osc(0, "supersaw_ring_house", "chords", 0, 0, 16, 3, 2, 0.8f, -5.f);
     OscVcf(0, 17, 4, 88.f, 0.25f, 30.f, 135.f, 0.f, 0.f, 1.f, false);
-    fl_trk_set(3, 0, 1.f); fl_trk_set(3, 1, 0.9f);
+    fl_trk_set(3, 0, 1.f); fl_trk_set(3, 1, 0.6f);
     Drum(0, 0, 34.f, 0.5f, 0.45f, 0.35f, 1.f, 16, 4, 0);
     Drum(1, 1, 60.f, 0.7f, 0.35f, 0.85f, 0.6f, 16, 2, 4);
     Drum(2, 0, 70.f, 0.7f, 0.12f, 0.6f, 0.25f, 16, 16, 0);
@@ -180,7 +185,7 @@ void DeepHouse()
     Vcf(3, 17, 4, 135.f, 0.f, 135.f, 0.f, 0.f, 200.f, 1.f, false);
     Bass(0.0f, 0.3f, 0.f, 2.f, 180.f, 0.2f, 40.f, 1.f, 1, 1, 16, 4, 2);
     Vcf(6, 4, 17, 64.f, 0.3f, 135.f, 0.f, 24.f, 120.f, 1.3f, false);
-    fl_trk_set(6, 1, 0.8f);
+    fl_trk_set(6, 1, 0.55f);
 }
 
 // 118 BPM: one chord stab, mostly Cm9, short and dark, thrown into Beads' long echoes and reverb; kick and off-beat
@@ -232,7 +237,7 @@ void TripHop()
     Vcf(2, 17, 4, 100.f, 0.1f, 135.f, 0.f, 0.f, 200.f, 1.f, false);
     Bass(0.2f, 0.6f, 40.f, 3.f, 400.f, 0.5f, 120.f, 3.f, 1, 2, 16, 3, 0);
     Vcf(6, 17, 4, 62.f, 0.2f, 135.f, 0.f, 10.f, 200.f, 1.f, false);
-    Vinyl(true, 80, 64, 50, -9.f, -6.f);
+    Vinyl(true, 80, 64, 50, -12.f, -5.f);
 }
 
 // 126 BPM: an acid line - the bass on the shift register through a resonant diode ladder with a snappy envelope and
@@ -240,18 +245,18 @@ void TripHop()
 void Acid()
 {
     Start(126.f, 52.f, chords::kAcid);
-    Osc(0, "acid_line", "stab", 0, 0, 16, 2, 6, 0.5f, -6.f);
-    fl_trk_set(3, 0, 1.f); fl_trk_set(3, 1, 0.85f);
+    Osc(0, "acid_line", "stab", 0, 0, 16, 2, 6, 0.5f, -9.f);
+    fl_trk_set(3, 0, 1.f); fl_trk_set(3, 1, 0.6f);
     Drum(0, 0, 35.f, 0.55f, 0.4f, 0.45f, 1.f, 16, 4, 0);
     Drum(1, 1, 58.f, 0.65f, 0.3f, 0.8f, 0.55f, 16, 2, 4);
     Drum(2, 0, 72.f, 0.75f, 0.1f, 0.6f, 0.25f, 16, 8, 2);
     Drum(3, 0, 72.f, 0.7f, 0.5f, 0.6f, 0.2f, 16, 2, 6);
     Vcf(3, 17, 4, 135.f, 0.f, 135.f, 0.f, 0.f, 200.f, 1.f, false);
-    Bass(0.f, 0.f, 70.f, 1.f, 220.f, 0.25f, 50.f, 0.7f, 1, 0, 16, 11, 0);
+    Bass(0.f, 0.f, 70.f, 1.f, 220.f, 0.25f, 50.f, 0.7f, 0, 0, 16, 11, 0);
     fl_trk_set(6, 2, 2.f);                  // the shift register plays it
     fl_mod_set(0, 0, 16.f); fl_mod_set(0, 1, 0.12f); fl_mod_set(0, 2, 2.f); fl_mod_set(0, 3, 0.f); fl_mod_set(0, 4, 0.f);
     Vcf(6, 6, 17, 50.f, 0.78f, 135.f, 0.f, 40.f, 170.f, 1.6f, false);
-    fl_trk_set(6, 1, 0.7f);
+    fl_trk_set(6, 1, 0.45f);
     Vinyl(false, 64, 0, 0, 0.f, 0.f);
 }
 

@@ -6,6 +6,7 @@
 #include "screens.h"
 #include "../esp32/pyoko_link.h"
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <string>
 #include <vector>
@@ -34,17 +35,13 @@ static void dump(const std::string &path)
 int main(int argc, char **argv)
 {
     std::string out = argc > 1 ? argv[1] : ".";
+    const int scene = argc > 2 ? atoi(argv[2]) : 2;
     fl_init(44100.f);
-    pyoko_scene_lofi();
+    pyoko_scene_load(scene);
     TUiState S = {};
-    S.bPlaying = true; S.fBpm = 78.f; S.nSwing = 62; S.nTrack = 0;
-    S.Track[0] = {0, 16, 3, 0, {17, 4}, {100.f, 86.f}, {0.1f, 0.12f}, false};
-    S.Track[1] = {0, 16, 16, 0, {17, 4}, {135.f, 135.f}, {0.f, 0.f}, false};
-    S.nPreset = pyoko_preset_find("bedroom_pop", "e-piano"); S.nProg = 1; S.nStyle = 0; S.nOctave = 0;
-    S.nGate10 = 60; S.nVolume10 = 60;
-    S.fSmpPitch = -3.f; S.bSmpOn = true; S.pSmpName = "demo break";
-    S.bBeads = false; S.bVinyl = true; S.bVinRecon = false; S.nVinComp = 64; S.nVinNoise = 48; S.nVinWow = 40;
-    S.fVinIn = -6.f; S.fVinOut = -6.f;
+    S.bPlaying = true; S.nTrack = 0; S.nDrumVoice = 0; S.pScene = pyoko_scene_name(scene);
+    S.pSmpName[0] = "demo break"; S.pSmpName[1] = "mallets";
+    printf("scene %s\n", S.pScene);
 
     // the ESP32's side of the link (esp32/main/main.c): checks each packet, copies its rows into its canvas
     static uint8_t esp[PYOKO_LINK_H][PYOKO_LINK_W * 2];
@@ -97,11 +94,13 @@ int main(int argc, char **argv)
     run(9000);
     printf("SEQ playing: %d frames in 3 s, %.1f changed rows per frame\n", frames - f0, (changedRows - prevSum) / (double)(frames - f0));
     const struct { int screen, track; const char *name; } shots[] = {
-        {ScreenFilter, 0, "1-filter-osc"}, {ScreenFilter, 1, "2-filter-sampler"}, {ScreenSampler, 1, "3-sampler"},
-        {ScreenFx, 0, "4-fx"}, {ScreenVinyl, 0, "5-vinyl"}};
+        {ScreenTrack, 1, "1-t2-sampler"}, {ScreenTrack, 2, "2-t3-drums"}, {ScreenTrack, 3, "3-t4-sampler2"},
+        {ScreenTrack, 4, "4-t5-osc2"}, {ScreenTrack, 5, "5-t6-bass"}, {ScreenFilter, 5, "6-filter-bass"},
+        {ScreenFx, 0, "7-fx"}, {ScreenVinyl, 0, "8-vinyl"}};
     for (auto &s : shots)
     {
         S.nTrack = s.track;
+        pyoko_ui::Settings(S, ms);
         pyoko_ui::Show(s.screen, ms);
         pyoko_ui::Settings(S, ms);
         prevSum = changedRows; f0 = frames;

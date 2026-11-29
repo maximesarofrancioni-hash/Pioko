@@ -58,7 +58,7 @@ static mods::TidesState tides;
 static mods::BeadsState beads;
 // the SP-303 Vinyl Sim, last; off by default (the page runs its own, in the worklet)
 static VinylSim vinyl;
-static struct { bool on = false; int comp = 64, noise = 0, wow = 0; double gin = 1, gout = 1; } vin;
+static struct { bool on = false; int comp = 64, noise = 0, wow = 0; double gin = 1, gout = 1; float inDb = 0.f, outDb = 0.f; } vin;
 static float modInfo[40];
 static unsigned lastNoteOns = 0;
 static float applied[16];          // Tides offset applied per destination last block
@@ -318,8 +318,8 @@ API void fl_vin_set(int key, float v)
     case 1: vin.comp = (int)v; break;
     case 2: vin.noise = (int)v; break;
     case 3: vin.wow = (int)v; break;
-    case 4: vin.gin = std::pow(10.0, v / 20.0); return;
-    case 5: vin.gout = std::pow(10.0, v / 20.0); return;
+    case 4: vin.gin = std::pow(10.0, v / 20.0); vin.inDb = v; return;
+    case 5: vin.gout = std::pow(10.0, v / 20.0); vin.outDb = v; return;
     case 6: if ((v > 0.5f) != vinyl.recon()) { vinyl.Reset(); vinyl.SetRecon(v > 0.5f); } return;
     default: return;
     }
@@ -338,6 +338,18 @@ API void fl_set(int id, float v)
 {
     if (id == 4) clk.bpm = v;   // tempo
     if (id == 7) clk.swing = v < 0.f ? 0.f : (v > 0.4f ? 0.4f : v);
+}
+// read back: 4 tempo, 7 swing, 20 Beads on, 30 Vinyl Sim on, 31 comp, 32 noise, 33 wow, 34 input dB, 35 output dB,
+// 36 reconstructed compressor
+API float fl_get(int id)
+{
+    switch (id)
+    {
+    case 4: return clk.bpm; case 7: return clk.swing; case 20: return beads.on ? 1.f : 0.f;
+    case 30: return vin.on ? 1.f : 0.f; case 31: return (float)vin.comp; case 32: return (float)vin.noise;
+    case 33: return (float)vin.wow; case 34: return vin.inDb; case 35: return vin.outDb; case 36: return vinyl.recon() ? 1.f : 0.f;
+    }
+    return 0.f;
 }
 API int fl_step() { return clk.step; }
 API int fl_bar() { return clk.bar; }
@@ -360,6 +372,18 @@ API void fl_wave_cfg(int k, float v)
     case 4: W().mute = v > 0.5f; if (W().mute) W().AllNotesOff(); break;
     case 5: g_progression = (int)v; break;   // the song's: every track follows it
     }
+}
+// read back: 0 style, 1 octave, 2 gate, 3 volume (dB), 4 muted, 5 the progression, 6 steps, 7 hits, 8 rotate
+API float fl_wave_cfg_get(int k)
+{
+    WaveLane &w = W();
+    switch (k)
+    {
+    case 0: return (float)w.mode; case 1: return (float)w.octave; case 2: return w.gate;
+    case 3: return 20.f * std::log10(w.volume > 1e-6f ? w.volume : 1e-6f); case 4: return w.mute ? 1.f : 0.f;
+    case 5: return (float)g_progression; case 6: return (float)w.steps; case 7: return (float)w.hits; case 8: return (float)w.rotate;
+    }
+    return 0.f;
 }
 API void fl_wave_euclid(int n, int k, int r) { W().steps = n; W().hits = k; W().rotate = r; }
 API float *fl_wave_points(int table, float pos) { return (float *)W().WavePoints(table, pos); }
@@ -420,6 +444,7 @@ API float *fl_mod_info()
 
 // ---- the samplers: fl_smp_sel picks which one the fl_smp_* calls address (0 track 2, 1 track 4)
 static Sampler &S() { return smpSel ? smp2 : smp; }
+API float fl_trk_get(int t, int key);
 static SmpTrack &ST() { return smpSel ? trk2 : trk; }
 API void fl_smp_sel(int i) { smpSel = i ? 1 : 0; }
 // keys: 0 start, 1 end, 2 pitch, 3 level, 4 attack ms, 5 decay ms, 6 mode, 7 slices, 8 order, 9 reverse, 10 on,
@@ -446,6 +471,20 @@ API void fl_smp_set(int key, float v)
     case 30: ST().envMs = v < 1.f ? 1.f : v; break;
     }
     S().Update();
+}
+API float fl_smp_get(int key)
+{
+    Sampler &p = S();
+    switch (key)
+    {
+    case 0: return p.start; case 1: return p.end; case 2: return p.pitch; case 3: return p.level;
+    case 4: return p.attackMs; case 5: return p.decayMs; case 6: return (float)p.mode; case 7: return (float)p.slices;
+    case 8: return (float)p.order; case 9: return p.reverse; case 10: return p.on; case 11: return (float)p.steps;
+    case 12: return (float)p.hits; case 13: return (float)p.rotate; case 14: return p.fine; case 15: return (float)p.pitchMode;
+    case 16: return p.autoSlice; case 17: return p.sens;
+    }
+    // 20 the track's sequencer, 21..30 its VCF: fl_trk_get's 2 and 10..19
+    return key == 20 ? fl_trk_get(smpSel ? 4 : 2, 2) : key >= 21 && key <= 30 ? fl_trk_get(smpSel ? 4 : 2, key - 11) : 0.f;
 }
 API float *fl_smp_ram() { return S().Ram(); }
 API int fl_smp_cap() { return S().Capacity(); }

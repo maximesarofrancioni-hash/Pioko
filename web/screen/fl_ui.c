@@ -24,7 +24,7 @@
 const theme_t *T = &EMBER;          /* the theme of the frame being drawn (ui_boot.c reads it) */
 uint32_t ui_chord_flash;
 
-enum { SCR_FL_HOME, SCR_FL_FILTER, SCR_FL_EUCLID, SCR_FL_VINYL, SCR_FL_WAVE, SCR_FL_ENV, SCR_FL_LFO, SCR_FL_WFLT, SCR_FL_PLAY, SCR_FL_SHIFT, SCR_FL_MARBLES, SCR_FL_BEADS, SCR_FL_MATRIX, SCR_FL_SAMPLER, SCR_FL_FX, SCR_FL_SAMP_AMP, SCR_FL_N };
+enum { SCR_FL_HOME, SCR_FL_FILTER, SCR_FL_EUCLID, SCR_FL_VINYL, SCR_FL_WAVE, SCR_FL_ENV, SCR_FL_LFO, SCR_FL_WFLT, SCR_FL_PLAY, SCR_FL_SHIFT, SCR_FL_MARBLES, SCR_FL_BEADS, SCR_FL_MATRIX, SCR_FL_SAMPLER, SCR_FL_FX, SCR_FL_SAMP_AMP, SCR_FL_DRUMS, SCR_FL_BASS, SCR_FL_N };
 enum { POP_OFF, POP_FL_KNOB, POP_FL_MODEL };
 enum { ENTER_MS = 140, HOLD_MS = 800, EXIT_MS = 110, BINS = 64 };
 
@@ -61,6 +61,11 @@ static struct {
     int8_t td[4][128]; int td_n;                                /* Tides outputs, -64..63 */
     int b_time, b_size, b_dens, b_pitch, b_freeze, b_in, b_out; /* Beads, 0..100 */
     int fx_bon;                      /* FX: Beads on (the Vinyl Sim's is v_on) */
+    int trk;                         /* the track the screen shows, 1..6 (0: none), in the status strip */
+    /* DRUMS: per voice (kick, snare, closed hat, open hat) its pattern, on, model; the last trigger's time */
+    int dr_n[4], dr_k[4], dr_r[4], dr_on[4], dr_model[4], dr_sel; uint32_t dr_t[4];
+    /* BASS: the note played on each of the last 16 steps (-1 none), its lane, the note sounding */
+    int8_t bs_note[16]; int bs_n, bs_k, bs_r, bs_on, bs_cur;
     int sa_atk, sa_dec, sa_lvl, sa_fenv, sa_fdec;   /* the sampler track's AMP: attack, decay ms (0 hold), level %, filter env st, its decay ms */
     char mx_txt[10][16]; int mx_amt[10], mx_n, mx_focus;         /* MATRIX: up to 10 rows, amount -1000..1000 */
     /* ENV: per envelope attack/decay/release ms, sustain %, live level 0..1000 */
@@ -84,11 +89,12 @@ static struct {
 /* ---------------------------------------------------------------- chrome */
 static void status(uint32_t now)
 {
-    static const char *const NAMES[SCR_FL_N] = { "", "", "", "VINYL", "WAVE", "ENV", "TIDES", "FILTER", "SEQ", "SHIFT", "MARBLES", "BEADS", "MATRIX", "SAMPLER", "FX", "AMP" };
+    static const char *const NAMES[SCR_FL_N] = { "", "", "", "VINYL", "WAVE", "ENV", "TIDES", "FILTER", "SEQ", "SHIFT", "MARBLES", "BEADS", "MATRIX", "SAMPLER", "FX", "AMP", "DRUMS", "BASS" };
     char b[16];
     gfx_rect(0, 0, W, 7, T->bg);
     snprintf(b, sizeof b, "%02d", M.screen + 1); gfx_text(b, 2, 1, T->dim, 1);
-    gfx_text(NAMES[M.screen], 12, 1, T->ink, 1);
+    int ex = gfx_text(NAMES[M.screen], 12, 1, T->ink, 1);
+    if (M.trk > 0) { snprintf(b, sizeof b, "T%d", M.trk); gfx_text(b, ex + 4, 1, T->accent, 1); }
     int x = W - 2 - gfx_text_w("BPM", 1);
     gfx_text("BPM", x, 1, T->dim, 1);
     snprintf(b, sizeof b, "%d", M.bpm); x -= 2 + gfx_text_w(b, 1); gfx_text(b, x, 1, T->ink, 1);
@@ -409,7 +415,8 @@ static void scr_wflt(void)
     uint16_t col[2];
     distinct_colours(col, hue, 2);
     gfx_text(M.f_par ? "PARALLEL" : "SERIES", 4, 10, T->ink, 2);
-    const char *trk = M.sel ? "SAMPLER" : "OSC";        /* the track shown */
+    static const char *const TRK[6] = { "OSC", "SAMPLER", "DRUMS", "SAMPLER 2", "OSC 2", "BASS" };
+    const char *trk = TRK[(unsigned)M.sel % 6];           /* the track shown */
     gfx_text(trk, XR + 1 - gfx_text_w(trk, 1), 13, T->dim, 1);
     const bool open1 = M.f_svf_hz <= 0, open2 = M.f_lad_hz <= 0;   /* fully open: left out */
     char b[40];
@@ -481,6 +488,69 @@ static void scr_samp_amp(void)
         uint16_t col[2];
         distinct_colours(col, hue, 2);
         for (int c = 0; c < NCOL; c++) led_round(4 + c * 4, fy[c], col[0]);
+    }
+    mod_foot();
+}
+
+/* ---------------------------------------------------------------- DRUMS: four voices, each its Euclidean row; the
+ * name lights on a hit, the voice the keys edit framed */
+static int mod_head(void);
+static bool euclid_hit(int s, int n, int k, int r)
+{
+    if (n <= 0 || k <= 0) return false;
+    int i = ((s + r) % n + n) % n;
+    return (i * k) % n < k;
+}
+static void scr_drums(uint32_t now)
+{
+    static const char *const NAME[4] = { "KICK", "SNARE", "HAT", "OPEN" };
+    mod_head();
+    for (int v = 0; v < 4; v++) {
+        int y = 34 + v * 12;
+        bool flash = M.dr_on[v] && (int32_t)(now - M.dr_t[v]) < 110;
+        if (v == M.dr_sel) gfx_frame(0, y - 1, 30, 11, T->dim);
+        gfx_text(NAME[v], 3, y + 2, !M.dr_on[v] ? T->line : flash ? T->accent : T->ink, 1);
+        for (int s = 0; s < 16; s++) {
+            int x = 32 + s * 6;
+            bool h = euclid_hit(s, M.dr_n[v], M.dr_k[v], M.dr_r[v]), here = M.playing && s == M.step;
+            if (h) gfx_rect(x, y, 5, 9, here ? T->accent : M.dr_on[v] ? tk(v) : T->line);
+            else if (here) gfx_frame(x, y, 5, 9, T->accent);
+            else gfx_rect(x + 2, y + 4, 1, 1, T->line);
+        }
+    }
+    mod_foot();
+}
+
+/* BASS: the notes of the last 16 steps as a roll (higher up), the sounding note big, its lane */
+static void scr_bass(void)
+{
+    static const char *const NN[12] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
+    mod_head();
+    int lo = 127, hi = 0;
+    for (int i = 0; i < 16; i++) if (M.bs_note[i] >= 0) { if (M.bs_note[i] < lo) lo = M.bs_note[i]; if (M.bs_note[i] > hi) hi = M.bs_note[i]; }
+    if (hi < lo) { lo = 36; hi = 48; }
+    if (hi - lo < 12) { int c = (hi + lo) / 2; lo = c - 6; hi = c + 6; }
+    const int top = GT, bot = GB - 14;
+    for (int i = 0; i < 16; i++) {
+        int x = 3 + i * 6, n = M.bs_note[i];
+        if (n < 0) { gfx_rect(x + 2, bot, 1, 1, T->line); continue; }
+        int y = bot - (n - lo) * (bot - top - 3) / (hi - lo);
+        gfx_rect(x, y, 5, 3, i == ((M.step + 15) & 15) ? T->accent : T->ink);
+    }
+    if (M.bs_cur >= 0) {
+        char b[8];
+        snprintf(b, sizeof b, "%s%d", NN[M.bs_cur % 12], M.bs_cur / 12 - 1);
+        gfx_text(b, XR - gfx_text_w(b, 3), top + 4, T->accent, 3);
+    }
+    int ly = GB - 9;
+    gfx_text("BS", 2, ly + 2, M.bs_on ? T->dim : T->line, 1);
+    if (!M.bs_on) gfx_text("M", 12, ly + 2, T->warn, 1);
+    for (int s = 0; s < 16; s++) {
+        int x = 18 + s * 6;
+        bool h = euclid_hit(s, M.bs_n, M.bs_k, M.bs_r), here = M.playing && s == M.step;
+        if (h) gfx_rect(x, ly, 5, 9, here ? T->accent : M.bs_on ? T->ink : T->line);
+        else if (here) gfx_frame(x, ly, 5, 9, T->accent);
+        else gfx_rect(x + 2, ly + 4, 1, 1, T->line);
     }
     mod_foot();
 }
@@ -876,6 +946,8 @@ API void scr_init(void)
     M.theme_drawn = -1; M.bpm = 120; M.nfilt = 1; M.bars_per = 4; M.sweep = 1; M.res = 65; M.env = 100;
     M.fc = 440; M.boot_on = 1; M.sel = 1; M.v_on = 1; M.v_comp = 64; M.p_on = 1; M.p_steps = 16; M.e_focus = 1;
     strcpy(M.chords, "AM|F|C|G");
+    for (int i = 0; i < 16; i++) M.bs_note[i] = -1;
+    M.bs_cur = -1;
     strcpy(M.fam, "PYOKO");
 }
 API uint16_t *scr_fb(void) { return fb; }
@@ -920,6 +992,13 @@ API void scr_shift_state(int bits, int len) { M.sh_bits = (uint16_t)bits; M.sh_l
 API int8_t *scr_shift_hist(void) { return M.sh_hist; }
 API void scr_marbles_push(int t, int x1, int x3) { int i = M.mb_n & 31; M.mb_t[i] = (uint8_t)t; M.mb_x1[i] = (uint8_t)x1; M.mb_x3[i] = (uint8_t)x3; M.mb_n++; }
 API void scr_tides_push(int a, int b, int c, int d) { int i = M.td_n & 127; M.td[0][i] = (int8_t)a; M.td[1][i] = (int8_t)b; M.td[2][i] = (int8_t)c; M.td[3][i] = (int8_t)d; M.td_n++; }
+API void scr_drum(int v, int n, int k, int r, int on, int model)
+{ if (v < 0 || v > 3) return; M.dr_n[v] = n; M.dr_k[v] = k; M.dr_r[v] = r; M.dr_on[v] = on; M.dr_model[v] = model; }
+API void scr_drum_hit(int v, uint32_t now) { if (v >= 0 && v < 4) M.dr_t[v] = now; }
+API void scr_drum_sel(int v) { M.dr_sel = v; }
+API void scr_bass_lane(int n, int k, int r, int on) { M.bs_n = n; M.bs_k = k; M.bs_r = r; M.bs_on = on; }
+API void scr_bass_step(int step, int note) { M.bs_note[step & 15] = (int8_t)(note < 0 || note > 127 ? -1 : note); }
+API void scr_bass_cur(int note) { M.bs_cur = note; }
 API void scr_beads_state(int time, int size, int dens, int pitch, int freeze, int in, int out)
 { M.b_time = time; M.b_size = size; M.b_dens = dens; M.b_pitch = pitch; M.b_freeze = freeze; M.b_in = in; M.b_out = out; }
 /* envelope i: attack, decay, release in ms, sustain in % */
@@ -945,7 +1024,7 @@ enum { S_SCREEN, S_THEME, S_PLAYING, S_BPM, S_FILTER, S_NFILT, S_STEP, S_BAR, S_
        S_W_OSC, S_W_POS, S_W_LVL, S_W_CUT, S_W_RES, S_W_HELD, S_W_WT,
        S_E_AMT_LAD, S_E_AMT_SVF, S_E_GATE, S_L_PH, S_L_RATE, S_L_DLY, S_F_SVF, S_F_LAD, S_F_RES, S_F_DRV, S_F_PAR,
        S_F_SVFN, S_F_LADN, S_E_LV0, S_E_LV1, S_P_MODE, S_P_OCT, S_P_VOL, S_P_ON,
-       S_SA_ATK, S_SA_DEC, S_SA_LVL, S_SA_FENV, S_SA_FDEC, S_FX_BON };
+       S_SA_ATK, S_SA_DEC, S_SA_LVL, S_SA_FENV, S_SA_FDEC, S_FX_BON, S_TRK };
 
 API void scr_set(int k, int v, uint32_t now)
 {
@@ -1014,6 +1093,7 @@ API void scr_set(int k, int v, uint32_t now)
     case S_SA_FENV: M.sa_fenv = v; break;
     case S_SA_FDEC: M.sa_fdec = v; break;
     case S_FX_BON: M.fx_bon = v; break;
+    case S_TRK: M.trk = v; break;
     }
 }
 
@@ -1050,6 +1130,8 @@ API int scr_frame(uint32_t now)
         case SCR_FL_SAMPLER: scr_sampler(now); break;
         case SCR_FL_FX: scr_fx(); break;
         case SCR_FL_SAMP_AMP: scr_samp_amp(); break;
+        case SCR_FL_DRUMS: scr_drums(now); break;
+        case SCR_FL_BASS: scr_bass(); break;
         default: scr_wave(now); break;
         }
         status(now);

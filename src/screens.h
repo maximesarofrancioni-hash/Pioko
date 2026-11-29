@@ -1,43 +1,29 @@
 // screens.h - Pyoko's display on the Pi: the page's screens (web/screen/fl_ui.c, open-mpk4 gfx.c) fed from the
-// engine and the kernel's settings, as the page feeds them. Portable: the host renderer draws the same frames.
+// engine, as the page feeds them. The values come from the engine's getters; only what the engine does not hold
+// (the track the keys edit, play / pause...) comes in TUiState. Portable: the host test draws the same frames.
 #pragma once
 #include <stdint.h>
 
-// the screens the Pi shows (fl_ui.c's numbers)
-enum TPyokoScreen { ScreenVinyl = 3, ScreenFilter = 7, ScreenSeq = 8, ScreenSampler = 13, ScreenFx = 14 };
+// the screens (fl_ui.c's numbers); ScreenTrack: the edited track's own (SEQ, SAMPLER, DRUMS or BASS)
+enum TPyokoScreen { ScreenTrack = -1, ScreenVinyl = 3, ScreenFilter = 7, ScreenSeq = 8, ScreenSampler = 13,
+		    ScreenFx = 14, ScreenDrums = 16, ScreenBass = 17 };
 
-struct TUiTrack
-{
-	int nSeq, nSteps, nHits, nRot;
-	int nModel[2];
-	float fCut[2], fRes[2];
-	bool bParallel;
-};
-
-// what the keys set (the engine holds the rest)
 struct TUiState
 {
 	bool bPlaying;
-	float fBpm;
-	int nSwing;			// 50..70 %
-	int nTrack;			// 0 osc440, 1 the sampler
-	TUiTrack Track[2];
-	int nPreset, nProg, nStyle, nOctave, nGate10, nVolume10;
-	float fSmpPitch;
-	bool bSmpOn;
-	const char *pSmpName;
-	bool bBeads, bVinyl, bVinRecon;
-	int nVinComp, nVinNoise, nVinWow;
-	float fVinIn, fVinOut;
+	int nTrack;			// 0..5: tracks 1 osc440, 2 sampler, 3 drums, 4 sampler 2, 5 osc440 2, 6 bass
+	int nDrumVoice;			// 0 kick, 1 snare, 2 closed hat, 3 open hat
+	const char *pScene;		// the scene loaded last
+	const char *pSmpName[2];	// what each sampler holds
 };
 
 namespace pyoko_ui {
 void Init (unsigned nNowMs);			// boot log, then the first screen
-void Show (int nScreen, unsigned nNowMs);
+void Show (int nScreen, unsigned nNowMs);	// ScreenTrack: the edited track's
 int Shown (void);
-void Next (int nDir, unsigned nNowMs);		// cycles SEQ (the edited track's), FILTER, FX, VINYL
+void Next (int nDir, unsigned nNowMs);		// cycles the track's screen, FILTER, FX, VINYL
 void Settings (const TUiState &S, unsigned nNowMs);	// after a key: strings, footers, the filter graph
-void Live (const TUiState &S, unsigned nNowMs);	// every frame: clock, sampler positions, gain reduction
+void Live (const TUiState &S, unsigned nNowMs);	// every frame: clock, hits, positions, gain reduction
 bool Frame (unsigned nNowMs);			// draws when due; true if the frame changed
 const uint16_t *Framebuffer (void);		// W x H RGB565, as the panel takes it (big-endian bytes)
 int Width (void);
