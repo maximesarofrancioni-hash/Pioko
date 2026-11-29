@@ -3,13 +3,21 @@
 
 The JS kernel (mr2kernel) is the SP-303 Vinyl Sim program compiled to straight-line code. Its integer arithmetic stays
 inside int32 (24-bit samples times 8-bit coefficients), so the same statements are valid C++ with int32_t variables.
-Writes vinyl_kernel.inc (the per-sample body) and vinyl_data.inc (program words, knob tables)."""
+Writes vinyl_kernel.inc (the per-sample body) and vinyl_data.inc (program words, knob tables). The coefficients no
+knob patches become literals the compiler folds (105 of the 286 are 0): half the instructions, the same output."""
 import json, os, re, sys
 
 here = os.path.dirname(os.path.abspath(__file__))
 web = os.path.join(here, '..', '..', 'web')
 js = open(os.path.join(web, 'vinyl_engine.js')).read()
 data = json.load(open(os.path.join(web, 'vinyl_data.json')))
+
+# the coefficients: the program word's low byte, signed; the knobs patch PATCHED (setKnobs), fixed8 always the same
+PATCHED = set()
+for a, t in data['p16']: PATCHED |= {a - 223, a - 223 + 1}
+for a, t in data['p8']: PATCHED.add(a - 223)
+CONST = [((w & 0xff) ^ 0x80) - 0x80 for w in data['words']]
+for a, v in data['fixed8']: CONST[a - 223] = ((v & 0xff) ^ 0x80) - 0x80
 
 k = js[js.index('root.mr2kernel=function'):]
 k = k[:k.index('};})(')]
@@ -25,6 +33,9 @@ for l in lines[a + 1:b]:
     if l.strip().startswith('//') or not l.strip():
         continue
     l = l.replace('!==', '!=').replace('===', '==')
+    # a coefficient no knob patches is a constant: written as a literal, the compiler folds it (105 of them are 0,
+    # their multiply-adds vanish); the knobs' slots stay in C[]
+    l = re.sub(r'C\[(\d+)\]', lambda m: 'C[%s]' % m.group(1) if int(m.group(1)) in PATCHED else '(%d)' % CONST[int(m.group(1))], l)
     l = re.sub(r'if\(hook\)reg\[0\]=hook\((\d+)\);', r'reg[0]=Hook(\1);', l)
     assert not re.search(r'\blet\b|=>|>>>|Math\.|st\.', l), l
     body.append(l)

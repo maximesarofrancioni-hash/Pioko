@@ -74,8 +74,14 @@ Wall clock on the host, share of one core (noisy, +-10 %): Ambient 26 % at first
 about 4.5 %. Model 6 plays louder than model 5 here; the scenes' osc440 volumes and the lofi scene's Vinyl Sim input
 were lowered to keep their levels and clipping where they were.
 
-What is left: in Lofi the SP-303 Vinyl Sim is now the largest single cost (about 3,200 integer operations a sample
-to run its 286-step DSP program bit-exact), then osc440's oscillators (wavetable reads and interpolation).
+The SP-303 Vinyl Sim runs its 286-step DSP program bit-exact; only 18 of its coefficients move (the knobs). The
+other 268 are now constants in its generated code, C++ and JavaScript alike (`core/fx/gen_vinyl.py`), and 105 of
+them are 0, so their multiply-adds disappear: the Vinyl Sim alone 1.9 times faster in C++ (862 M -> 404 M
+instructions in Lofi), the same output to the bit; Lofi 2.09 G -> 1.61 G. The page's JavaScript copy gains less (the
+JIT folded some of it already).
+
+What is left: osc440's oscillators (wavetable reads and interpolation), then the Vinyl Sim's remaining
+1,500 integer operations a sample.
 
 ## Reproducing
 
