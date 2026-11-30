@@ -90,10 +90,15 @@ osc440's oscillators, the same output each time:
   same values), and the engine builds with `-fno-trapping-math` (no value changes; GCC may then compute both sides
   of a select). Lofi's oscillators 397 M -> 208 M.
 
-Lofi 1.61 G -> 1.41 G, Ambient 2.12 G -> 1.88 G.
+- a wavetable read that falls on a wave (a third of them in the scenes) skips the second wave's interpolation
+  (a + (b - a) * 0 is a); a wavetable whose position does not move in the block looks its wave up once, not per
+  sample; the band-limited level is picked again only when the pitch or the table changes.
 
-What is left: the wavetable reads themselves (a gather per sample), the triangle's corner corrections, then the
-Vinyl Sim's remaining 1,500 integer operations a sample.
+Lofi 1.61 G -> 1.41 G, Ambient 2.12 G -> 1.85 G; osc440's oscillators in Ambient 672 M -> 420 M, in Lofi
+397 M -> 208 M.
+
+What is left in them: the wavetable reads themselves (a gather per sample), the triangle's corner corrections - a
+few percent each. Then the Vinyl Sim's remaining 1,500 integer operations a sample.
 
 ## Reproducing
 

@@ -67,6 +67,8 @@ class Oscillator {
   Mode mode_ = Mode::kWavetable;
   const Wavetable* table_ = &kBasicWavetable;
   const Wavetable::Level* level_ = &kBasicWavetable.level[0];
+  float level_hz_ = -1.0f;                   // the pitch and table level_ was picked for (set_pitch)
+  const Wavetable* level_table_ = nullptr;
   const SawTable* saw_ = &kSawTables[0];
   uint32_t phase_ = 0;
   float increment_ = 0.0f;              // phase step per sample, in 1/2^32 cycles

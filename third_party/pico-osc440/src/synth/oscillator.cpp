@@ -49,6 +49,7 @@ inline float phase_to_cycles(uint32_t p) { return static_cast<float>(p) * kInvTw
 void AUDIO_HOT(Oscillator::set_table)(const Wavetable* table) {
   table_ = table;
   level_ = &table_->level[0];
+  level_table_ = nullptr;   // set_pitch picks the level again
 }
 
 void AUDIO_HOT(Oscillator::set_pitch)(float semitones) {
@@ -56,9 +57,13 @@ void AUDIO_HOT(Oscillator::set_pitch)(float semitones) {
   const int band = static_cast<int>(dsp::clamp(semitones, 0.0f, 131.0f)) / kSawBandSemitones;
   saw_ = &kSawTables[band];
   increment_ = dsp::clamp(hz * (1.0f / audio::kSampleRate) * kTwo32, 0.0f, kMaxIncrement);
-  int l = 0;
-  while (l < table_->levels - 1 && table_->level[l].harmonics * hz > kMaxHarmonicHz) ++l;
-  level_ = &table_->level[l];
+  if (hz != level_hz_ || table_ != level_table_) {   // the same pitch and table: the same level
+    int l = 0;
+    while (l < table_->levels - 1 && table_->level[l].harmonics * hz > kMaxHarmonicHz) ++l;
+    level_ = &table_->level[l];
+    level_hz_ = hz;
+    level_table_ = table_;
+  }
 }
 
 void AUDIO_HOT(Oscillator::set_wave)(float position, WaveScan scan) {
@@ -74,6 +79,7 @@ __attribute__((always_inline)) inline float Oscillator::table_sample(uint32_t ph
   const uint32_t stride = Wavetable::stride(bits);
   const uint32_t idx = phase >> (32 - bits);
   const dsp::Lagrange6Q15 interp(phase << bits);   // fixed point: SMLAD on the M33
+
   constexpr float kScaleQ = kScale / 32768.0f;     // Q15 weights x int16 samples
   if (kSmooth) {
     int w = static_cast<int>(pos);
@@ -81,6 +87,7 @@ __attribute__((always_inline)) inline float Oscillator::table_sample(uint32_t ph
     const float f = pos - static_cast<float>(w);
     const int16_t* w0 = level_->data + w * stride + idx;
     const float a = static_cast<float>(interp(w0));
+    if (f == 0.0f) return a * kScaleQ;   // on a wave (a third of the reads in the scenes): a + (b - a) * 0 is a
     const float b = static_cast<float>(interp(w0 + stride));
     return (a + (b - a) * f) * kScaleQ;
   }
@@ -184,6 +191,35 @@ __attribute__((always_inline)) inline void Oscillator::render_shape(float* out, 
   const float inc = increment_;
   const uint32_t plain_step = static_cast<uint32_t>(inc);
 
+  if (OSC440_WIDE && kPlain && S == Shape::kTableSmooth && pos_step == 0.0f) {
+    // A wavetable whose position does not move this block: the wave, its crossfade and the row once, not per
+    // sample (the same arithmetic as table_sample)
+    const uint32_t bits = level_->bits, stride = Wavetable::stride(bits);
+    int w = static_cast<int>(pos);
+    if (w > table_->waves - 2) w = table_->waves - 2;
+    const float f = pos - static_cast<float>(w);
+    const int16_t* row = level_->data + w * stride;
+    constexpr float kScaleQ = kScale / 32768.0f;
+    for (size_t i = 0; i < n; ++i) {
+      phase += plain_step;
+      const int16_t* w0 = row + (phase >> (32 - bits));
+      const dsp::Lagrange6Q15 interp(phase << bits);
+      const float a = static_cast<float>(interp(w0));
+      float y;
+      if (f == 0.0f) y = a * kScaleQ;
+      else {
+        const float b = static_cast<float>(interp(w0 + stride));
+        y = (a + (b - a) * f) * kScaleQ;
+      }
+      out[i] = pending;
+      pending = y;
+    }
+    phase_ = phase;
+    pending_ = pending;
+    position_ = position_target_;
+    pw_ = pw_target_;
+    return;
+  }
   if (OSC440_WIDE && S == Shape::kSine && (kPlain || !sync_in) && n <= 64) {
     // A sine without hard sync: the phases first (FM, and where it wraps for an oscillator it syncs), then the
     // shapes in a loop of their own the compiler vectorizes - the same arithmetic per sample, the same samples
