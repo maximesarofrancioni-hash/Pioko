@@ -6,6 +6,16 @@
 
 #if defined(__ARM_FEATURE_DSP) && __ARM_FEATURE_DSP
 #include <arm_acle.h>
+#elif defined(__aarch64__) || defined(OSC440_NEON_SIMDE)
+#ifdef OSC440_NEON_SIMDE                 // the NEON path on another CPU, through simde (to test it)
+#define SIMDE_ENABLE_NATIVE_ALIASES
+#include <simde/arm/neon.h>
+#else
+#include <arm_neon.h>
+#endif
+#define OSC440_NEON 1
+#elif defined(__SSE2__)
+#include <emmintrin.h>
 #endif
 
 namespace dsp {
@@ -69,11 +79,34 @@ struct Lagrange6Q15 {
   // frac: the position between samples as a 32-bit fraction
   explicit Lagrange6Q15(uint32_t frac) : w(kTable[frac >> (32 - kBits)]) {}
 
-  // x points at offset 0; x[-2] .. x[3] readable. Result: Q15 x sample units
+  // x points at offset 0; x[-2] .. x[3] readable. Result: Q15 x sample units. The same integer sum on every
+  // target: three SMLADs on the M33, one NEON / SSE2 dot product where there is no SMLAD (an integer sum does not
+  // depend on its order)
   int32_t operator()(const int16_t* x) const {
+#if defined(__ARM_FEATURE_DSP) && __ARM_FEATURE_DSP
     int32_t acc = smlad(load_pair(x - 2), w.w01, 0);
     acc = smlad(load_pair(x), w.w23, acc);
     return smlad(load_pair(x + 2), w.w45, acc);
+#elif defined(OSC440_NEON)
+    // x[-2..1] and x[2..3] (the upper half zero), times the weights: 6 products summed across
+    const int16x4_t a = vreinterpret_s16_u64(vcreate_u64(static_cast<uint64_t>(load_pair(x - 2)) |
+                                                         static_cast<uint64_t>(load_pair(x)) << 32));
+    const int16x4_t wa = vreinterpret_s16_u64(vcreate_u64(static_cast<uint64_t>(w.w01) | static_cast<uint64_t>(w.w23) << 32));
+    const int16x4_t b = vreinterpret_s16_u64(vcreate_u64(load_pair(x + 2)));
+    const int16x4_t wb = vreinterpret_s16_u64(vcreate_u64(w.w45));
+    return vaddvq_s32(vmlal_s16(vmull_s16(a, wa), b, wb));
+#elif defined(__SSE2__)
+    // _mm_madd_epi16 is SMLAD's pair product, four at a time
+    const __m128i p = _mm_madd_epi16(_mm_set_epi32(0, static_cast<int>(load_pair(x + 2)), static_cast<int>(load_pair(x)),
+                                                   static_cast<int>(load_pair(x - 2))),
+                                     _mm_set_epi32(0, static_cast<int>(w.w45), static_cast<int>(w.w23), static_cast<int>(w.w01)));
+    const __m128i s = _mm_add_epi32(p, _mm_shuffle_epi32(p, 0x4e));
+    return _mm_cvtsi128_si32(_mm_add_epi32(s, _mm_shuffle_epi32(s, 0xb1)));
+#else
+    int32_t acc = smlad(load_pair(x - 2), w.w01, 0);
+    acc = smlad(load_pair(x), w.w23, acc);
+    return smlad(load_pair(x + 2), w.w45, acc);
+#endif
   }
 
   const Weights& w;

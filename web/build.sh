@@ -24,7 +24,7 @@ OSRC="$O/dsp/buffer.cpp $O/dsp/interpolate.cpp $O/synth/saw_osc.cpp $O/synth/saw
       $O/synth/dadsr.cpp $O/synth/mseg.cpp $O/synth/lfo.cpp $O/synth/triple_wave_group.cpp
       $O/engine/voice_allocator.cpp $O/engine/voice_engine.cpp"
 # the engine is ../core (shared with the Pi kernel); ../core before osc440: core/config/audio_config.h runs osc440 at 44.1 kHz instead of 48 kHz
-emcc -std=c++20 -O3 -msimd128 -msse4.1 -fno-exceptions -Wno-deprecated-enum-float-conversion \
+emcc -std=c++20 -O3 -fno-trapping-math -msimd128 -msse4.1 -fno-exceptions -Wno-deprecated-enum-float-conversion \
   -DTEST -DOSC440_SST_FILTERS -DSST_FILTER_POOL=80 -DSST_QUAD_POOL=16 -DOSC440_ENV_SILENT=1.0e-3f -DOSC440_DENSE_VOICES -I. -I../core -I$O -I$E -I$L/sst-filters/include -I$L/sst-basic-blocks/include -I$L/simde \
   platform.cpp ../core/engine.cpp ../core/scenes.cpp ../core/wave_lane.cpp ../core/mods/mods.cpp ../core/sampler.cpp ../core/fx/vinyl.cpp ../core/chords.cpp ../core/drums.cpp ../core/bass.cpp $O/synth/sst_filter.cpp $OSRC $MSRC -o filterlab.wasm \
   --no-entry -sSTANDALONE_WASM -sTOTAL_STACK=262144 -sINITIAL_MEMORY=50331648

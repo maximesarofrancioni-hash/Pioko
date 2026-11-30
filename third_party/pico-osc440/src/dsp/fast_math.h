@@ -49,12 +49,13 @@ inline float soft_clip(float x) {
 }
 
 // sin(2 pi phase) for any phase in cycles, within ~0.1% (parabola + one refinement).
+// Branch-free (selects, |x|), so loops over it vectorize; the same values as with branches.
 inline float fast_sin_cycles(float phase) {
-  int i = static_cast<int>(phase + 0.5f);
-  if (phase + 0.5f < static_cast<float>(i)) --i;      // floor
+  const int i0 = static_cast<int>(phase + 0.5f);
+  const int i = i0 - (phase + 0.5f < static_cast<float>(i0) ? 1 : 0);   // floor
   const float t = phase - static_cast<float>(i);       // -0.5 .. 0.5
-  const float y = 8.0f * t - 16.0f * t * (t < 0.0f ? -t : t);
-  return 0.225f * (y * (y < 0.0f ? -y : y) - y) + y;
+  const float y = 8.0f * t - 16.0f * t * __builtin_fabsf(t);
+  return 0.225f * (y * __builtin_fabsf(y) - y) + y;
 }
 
 }  // namespace dsp

@@ -57,7 +57,9 @@ class Oscillator {
   inline float table_sample(uint32_t phase, float wave_pos) const;
   inline float saw_sample(uint32_t phase) const;   // band-limited saw, +/-1
   // kPlain: no FM, no sync in or out (the common case, a tighter loop)
-  template <Shape S, bool kPlain>
+  // kHalf: the pulse width is exactly 0.5 for the whole block (the default), a constant the compiler folds
+  // (dividing by 0.5 is exact: the same samples, no divides)
+  template <Shape S, bool kPlain, bool kHalf = false>
   inline void render_shape(float* out, size_t n, const float* fm, const float* sync_in, float* sync_out);
   void render_noise(float* out, size_t n, float* sync_out);
   void render_supersaw(float* out, size_t n, const float* fm, float* sync_out);

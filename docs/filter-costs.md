@@ -80,8 +80,20 @@ them are 0, so their multiply-adds disappear: the Vinyl Sim alone 1.9 times fast
 instructions in Lofi), the same output to the bit; Lofi 2.09 G -> 1.61 G. The page's JavaScript copy gains less (the
 JIT folded some of it already).
 
-What is left: osc440's oscillators (wavetable reads and interpolation), then the Vinyl Sim's remaining
-1,500 integer operations a sample.
+osc440's oscillators, the same output each time:
+- the wavetables' 6-point Lagrange interpolation is three SMLADs on the M33, emulated with plain multiplies elsewhere;
+  on the Pi it is now one NEON dot product (SSE2 on a PC): Ambient's oscillators 672 M -> 552 M;
+- a sine or a triangle whose pulse width is exactly 0.5 (the default) for the block skips its phase-distortion
+  divides (a division by 0.5 is exact, the compiler folds it);
+- a sine without hard sync works out its phases first (with FM, and where it wraps for an oscillator it syncs), then
+  its shapes in a loop the compiler vectorizes: `fast_sin_cycles` and the phase distortion are branch-free now (the
+  same values), and the engine builds with `-fno-trapping-math` (no value changes; GCC may then compute both sides
+  of a select). Lofi's oscillators 397 M -> 208 M.
+
+Lofi 1.61 G -> 1.41 G, Ambient 2.12 G -> 1.88 G.
+
+What is left: the wavetable reads themselves (a gather per sample), the triangle's corner corrections, then the
+Vinyl Sim's remaining 1,500 integer operations a sample.
 
 ## Reproducing
 

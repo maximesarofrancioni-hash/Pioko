@@ -5,6 +5,14 @@
 #include "dsp/fast_math.h"
 #include "dsp/interpolate.h"
 
+// The Pi 4, a PC, WebAssembly: wide SIMD, room for more code. There a sine without sync renders in two loops (the
+// second vectorized) and pulse width 0.5 gets its own copies; the M33 keeps one loop per shape.
+#if defined(__aarch64__) || defined(__x86_64__) || defined(__wasm__)
+#define OSC440_WIDE 1
+#else
+#define OSC440_WIDE 0
+#endif
+
 namespace synth {
 namespace {
 
@@ -95,9 +103,9 @@ __attribute__((always_inline)) inline float Oscillator::shape(uint32_t phase, fl
     case Shape::kTableSmooth: return table_sample<true>(phase, pos);
     case Shape::kTableStepped: return table_sample<false>(phase, pos);
     case Shape::kSine: {
-      // Phase distortion: the first half-cycle takes pw of the period
-      const float q = p < pw ? 0.5f * p / pw : 0.5f + 0.5f * (p - pw) / (1.0f - pw);
-      return dsp::fast_sin_cycles(q);
+      // Phase distortion: the first half-cycle takes pw of the period (both sides computed, one kept: no branch)
+      const float lo = 0.5f * p / pw, hi = 0.5f + 0.5f * (p - pw) / (1.0f - pw);
+      return dsp::fast_sin_cycles(p < pw ? lo : hi);
     }
     case Shape::kTriangle: return p < pw ? -1.0f + 2.0f * p / pw : 1.0f - 2.0f * (p - pw) / (1.0f - pw);
     case Shape::kSaw: return saw_sample(phase);
@@ -164,7 +172,7 @@ void AUDIO_HOT(Oscillator::render_supersaw)(float* out, size_t n, const float* f
   pw_ = pw_target_;
 }
 
-template <Oscillator::Shape S, bool kPlain>
+template <Oscillator::Shape S, bool kPlain, bool kHalf>
 __attribute__((always_inline)) inline void Oscillator::render_shape(float* out, size_t n, const float* fm,
                                                                     const float* sync_in, float* sync_out) {
   const float inv_n = 1.0f / static_cast<float>(n);
@@ -176,9 +184,36 @@ __attribute__((always_inline)) inline void Oscillator::render_shape(float* out, 
   const float inc = increment_;
   const uint32_t plain_step = static_cast<uint32_t>(inc);
 
+  if (OSC440_WIDE && S == Shape::kSine && (kPlain || !sync_in) && n <= 64) {
+    // A sine without hard sync: the phases first (FM, and where it wraps for an oscillator it syncs), then the
+    // shapes in a loop of their own the compiler vectorizes - the same arithmetic per sample, the same samples
+    uint32_t ph[64];
+    float pws[64], y[64];
+    float pwr = pw;
+    for (size_t i = 0; i < n; ++i) {
+      const float incf = (!kPlain && fm) ? dsp::clamp(inc * (1.0f + fm[i]), 0.0f, kMaxIncrement) : inc;
+      const uint32_t step = kPlain ? plain_step : static_cast<uint32_t>(incf);
+      const uint32_t prev = phase;
+      phase = prev + step;
+      if (!kPlain && sync_out) sync_out[i] = (phase < prev && step != 0) ? static_cast<float>(phase) / incf : -1.0f;
+      ph[i] = phase;
+      pwr += pw_step;
+      pws[i] = kHalf ? 0.5f : pwr;
+    }
+    for (size_t i = 0; i < n; ++i) y[i] = shape<S>(ph[i], 0.0f, pws[i]);
+    out[0] = pending;
+    for (size_t i = 1; i < n; ++i) out[i] = y[i - 1];
+    phase_ = phase;
+    pending_ = y[n - 1];
+    position_ = position_target_;
+    pw_ = pw_target_;
+    return;
+  }
+
   for (size_t i = 0; i < n; ++i) {
     pos += pos_step;
     pw += pw_step;
+    const float pwv = kHalf ? 0.5f : pw;   // (kHalf: pw is 0.5 already, pw_step 0)
     const float incf = (!kPlain && fm) ? dsp::clamp(inc * (1.0f + fm[i]), 0.0f, kMaxIncrement) : inc;
     const uint32_t step = kPlain ? plain_step : static_cast<uint32_t>(incf);
     const uint32_t prev = phase;
@@ -187,7 +222,7 @@ __attribute__((always_inline)) inline void Oscillator::render_shape(float* out, 
     if (kPlain && S != Shape::kTriangle) {
       // Band-limited by construction, nothing to report: just the shape
       out[i] = pending;
-      pending = shape<S>(phase, pos, pw);
+      pending = shape<S>(phase, pos, pwv);
       continue;
     }
 
@@ -197,23 +232,23 @@ __attribute__((always_inline)) inline void Oscillator::render_shape(float* out, 
       // Hard sync: the master restarted d samples ago; so does this oscillator
       const float d = sync_in[i];
       const uint32_t at_reset = prev + static_cast<uint32_t>(incf * (1.0f - d));
-      c.step(shape<S>(0, pos, pw) - shape<S>(at_reset, pos, pw), d);
+      c.step(shape<S>(0, pos, pwv) - shape<S>(at_reset, pos, pwv), d);
       phase = static_cast<uint32_t>(incf * d);
       wrap = d;
     } else if (S == Shape::kTriangle) {
       // The triangle's own corners (the table-based shapes are band-limited already)
       const float inc_c = incf * kInvTwo32;
       const float p1 = phase_to_cycles(prev) + inc_c;   // not wrapped: may pass 1
-      const float pw_cross = (p1 >= pw && p1 - inc_c < pw) ? (p1 - pw) / inc_c : -1.0f;
+      const float pw_cross = (p1 >= pwv && p1 - inc_c < pwv) ? (p1 - pwv) / inc_c : -1.0f;
       // Slope breaks at the bottom (wrap) and at the top (pw)
-      const float change = (2.0f / pw + 2.0f / (1.0f - pw)) * inc_c;
+      const float change = (2.0f / pwv + 2.0f / (1.0f - pwv)) * inc_c;
       if (wrap >= 0.0f) c.ramp(change, wrap);
       if (pw_cross >= 0.0f) c.ramp(-change, pw_cross);
     }
 
     pending += c.before;
     out[i] = pending;
-    pending = shape<S>(phase, pos, pw) + c.now;
+    pending = shape<S>(phase, pos, pwv) + c.now;
     if (!kPlain && sync_out) sync_out[i] = wrap;
   }
 
@@ -226,22 +261,28 @@ __attribute__((always_inline)) inline void Oscillator::render_shape(float* out, 
 void AUDIO_HOT(Oscillator::render)(float* out, size_t n, const float* fm, const float* sync_in,
                                    float* sync_out) {
   const bool plain = !fm && !sync_in && !sync_out;
+  const bool half = OSC440_WIDE && pw_ == 0.5f && pw_target_ == 0.5f;   // only the sine and the triangle use pw
 #define OSC_RENDER(S)                                                     \
   (plain ? render_shape<S, true>(out, n, fm, sync_in, sync_out)          \
          : render_shape<S, false>(out, n, fm, sync_in, sync_out))
+#define OSC_RENDER_PW(S)                                                                        \
+  (half ? (plain ? render_shape<S, true, true>(out, n, fm, sync_in, sync_out)                   \
+                 : render_shape<S, false, true>(out, n, fm, sync_in, sync_out))                 \
+        : OSC_RENDER(S))
   switch (mode_) {
     case Mode::kWavetable:
       if (scan_ == WaveScan::kSmooth) OSC_RENDER(Shape::kTableSmooth);
       else OSC_RENDER(Shape::kTableStepped);
       return;
-    case Mode::kSine: OSC_RENDER(Shape::kSine); return;
-    case Mode::kTriangle: OSC_RENDER(Shape::kTriangle); return;
+    case Mode::kSine: OSC_RENDER_PW(Shape::kSine); return;
+    case Mode::kTriangle: OSC_RENDER_PW(Shape::kTriangle); return;
     case Mode::kSaw: OSC_RENDER(Shape::kSaw); return;
     case Mode::kPulse: OSC_RENDER(Shape::kPulse); return;
     case Mode::kSupersaw: render_supersaw(out, n, fm, sync_out); return;
     default: render_noise(out, n, sync_out); return;
   }
 #undef OSC_RENDER
+#undef OSC_RENDER_PW
 }
 
 }  // namespace synth
