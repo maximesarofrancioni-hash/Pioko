@@ -35,6 +35,9 @@ void scr_drum_sel (int v);
 void scr_bass_lane (int n, int k, int r, int on);
 void scr_bass_step (int step, int note);
 void scr_bass_cur (int note);
+void scr_modal (int model, int bow, int blow, int strike, int geo, int bright, int damp, int pos, int space);
+void scr_modal_lane (int n, int k, int r, int on);
+void scr_modal_live (int note, int exc, int res);
 }
 
 namespace {
@@ -147,8 +150,8 @@ void Family (char *out, const char *name)
 
 const char *const kSeqShort[3] = { "EUC", "MRB", "SHF" };
 
-int TrackScreen (int t) { static const int k[6] = { ScreenSeq, ScreenSampler, ScreenDrums, ScreenSampler, ScreenSeq, ScreenBass }; return k[t % 6]; }
-bool IsTrackScreen (int n) { return n == ScreenSeq || n == ScreenSampler || n == ScreenDrums || n == ScreenBass || n == ScreenFilter; }
+int TrackScreen (int t) { static const int k[7] = { ScreenSeq, ScreenSampler, ScreenDrums, ScreenSampler, ScreenSeq, ScreenBass, ScreenModal }; return k[t % 7]; }
+bool IsTrackScreen (int n) { return n == ScreenSeq || n == ScreenSampler || n == ScreenDrums || n == ScreenBass || n == ScreenModal || n == ScreenFilter; }
 int Lane (int t) { return t == 4 ? 1 : 0; }			// osc440 tracks 1 and 5
 int Smp (int t) { return t == 3 ? 1 : 0; }			// samplers 2 and 4
 int VcfTrack (int t) { return t + 1; }				// fl_trk_set's numbering: 2, 3, 4, 6
@@ -322,6 +325,25 @@ void BassScreen (unsigned now)
 	Foot (1, "PAT", kPatS[pat]); FootInt (2, "OCT", oct, true); FootInt (3, "GLD", Round (fl_trk_get (6, 22)));
 }
 
+// track 7, the modal voice (Elements): no VCF, its MODAL screen also stands for FILTER
+void ModalScreen (unsigned now)
+{
+	static const char *const kModel[3] = { "MODAL", "STRING", "STRINGS" };
+	static const char *const kPat[4] = { "ROOT", "UP", "UP-DOWN", "RANDOM" }, *const kPatS[4] = { "ROT", "UP", "UPDN", "RND" };
+	auto P = [] (int k) { return Round (fl_trk_get (7, k) * 100.f); };
+	const bool on = fl_trk_get (7, 0) > 0.5f;
+	const int model = (int) fl_trk_get (7, 40) % 3, pat = (int) fl_trk_get (7, 57) & 3, oct = (int) fl_trk_get (7, 56);
+	const int steps = (int) fl_trk_get (7, 58), hits = (int) fl_trk_get (7, 59), rot = (int) fl_trk_get (7, 60);
+	scr_modal (model, P (42), P (44), P (47), P (50), P (51), P (52), P (53), P (54));
+	scr_modal_lane (steps, hits, rot, on ? 1 : 0);
+	char sub[48], *p = sub;
+	p = Cat (p, on ? "" : "OFF  "); p = Cat (p, kModel[model]); p = Cat (p, "  "); p = Cat (p, kPat[pat]);
+	p = Cat (p, "  OCT "); p = Int (p, oct, true);
+	MText (0, "MODAL"); MText (1, sub);
+	Lane4 (SeqOf (6), hits, steps, rot, now);
+	Foot (1, "PAT", kPatS[pat]); FootInt (2, "OCT", oct, true); FootInt (3, "GEO", P (50));
+}
+
 void FxScreens (unsigned now)
 {
 	const bool beads = fl_get (20) > 0.5f, vin = fl_get (30) > 0.5f, recon = fl_get (36) > 0.5f;
@@ -356,6 +378,7 @@ int Shown (void) { return nScreen; }
 void Show (int n, unsigned now)
 {
 	if (n == ScreenTrack) n = TrackScreen (nTrackShown);
+	if (n == ScreenFilter && nTrackShown == 6) n = ScreenModal;	// the modal voice has no VCF
 	nScreen = n;
 	scr_set (S_SCREEN, n, now);
 }
@@ -363,10 +386,13 @@ void Show (int n, unsigned now)
 void Next (int nDir, unsigned now)
 {
 	// the track's screen, FILTER, FX, VINYL
-	const int kOrder[4] = { TrackScreen (nTrackShown), ScreenFilter, ScreenFx, ScreenVinyl };
+	// (the modal voice: its screen, FX, VINYL - it has no FILTER)
+	const bool modal = nTrackShown == 6;
+	const int kOrder[4] = { TrackScreen (nTrackShown), modal ? ScreenFx : ScreenFilter, modal ? ScreenVinyl : ScreenFx, ScreenVinyl };
+	const int n = modal ? 3 : 4;
 	int i = 0;
-	for (int k = 0; k < 4; k++) if (kOrder[k] == nScreen) i = k;
-	Show (kOrder[(i + nDir + 4) % 4], now);
+	for (int k = 0; k < n; k++) if (kOrder[k] == nScreen) i = k;
+	Show (kOrder[(i + nDir + n) % n], now);
 }
 
 void Settings (const TUiState &S, unsigned now)
@@ -388,6 +414,7 @@ void Settings (const TUiState &S, unsigned now)
 	case ScreenSampler: SamplerScreen (S.nTrack, S, now); break;
 	case ScreenDrums: DrumScreen (S, now); break;
 	case ScreenBass: BassScreen (now); break;
+	case ScreenModal: ModalScreen (now); break;
 	default: FxScreens (now); break;
 	}
 }
@@ -413,6 +440,11 @@ void Live (const TUiState &S, unsigned now)
 		scr_bass_step (step, hit ? (int) ti[5] : -1);
 	}
 	scr_bass_cur (ti[6] > 0.5f ? (int) ti[5] : -1);
+	if (nScreen == ScreenModal)
+	{
+		const float exc = ti[15] < 1.f ? ti[15] : 1.f, res = 0.6f * sqrtf (ti[16] > 0.f ? ti[16] : 0.f);
+		scr_modal_live (ti[14] > 0.5f ? (int) ti[13] : -1, Round (exc * 100.f), Round ((res < 1.f ? res : 1.f) * 100.f));
+	}
 	if (nScreen == ScreenVinyl)
 	{
 		float g = fl_vin_gain ();

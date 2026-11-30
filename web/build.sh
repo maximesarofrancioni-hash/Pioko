@@ -5,7 +5,7 @@
 #   - a second Tides 2 slope generator that draws the TIDES screen's cycle (tides_view/) -> tides_view.wasm
 #   - the SP-303 Vinyl Sim JS engine (vinyl_engine.js, vinyl_data.json)
 #   - osc440's presets (../osc440bridge/presets.json, made by ../osc440bridge/dump_presets.cpp)
-#   - Mutable Instruments Beads, Marbles, Tides 2 (pichenettes/eurorack + stmlib, MIT) and the shift register (../core/mods/)
+#   - Mutable Instruments Beads, Marbles, Tides 2, Elements (pichenettes/eurorack + stmlib, MIT) and the shift register (../core/mods/)
 # LIBS_DIR: sst-filters, sst-basic-blocks, simde    MPK4: the open-mpk4 display library (default: ../third_party)
 # OSC440: pico-osc440 (default: the copy in ../third_party, built with OSC440_SST_FILTERS)
 # MI: pichenettes/eurorack checkout with stmlib cloned into it
@@ -18,7 +18,8 @@ MSRC="$E/marbles/random/t_generator.cc $E/marbles/random/x_y_generator.cc $E/mar
       $E/marbles/random/lag_processor.cc $E/marbles/random/quantizer.cc $E/marbles/random/discrete_distribution_quantizer.cc
       $E/marbles/ramp/ramp_extractor.cc $E/marbles/resources.cc $E/tides2/poly_slope_generator.cc $E/tides2/resources.cc
       $E/beads/dsp/processor.cc $E/beads/dsp/delay_clock.cc $E/beads/dsp/delay_controller.cc $E/beads/dsp/mu_law.cc
-      $E/beads/dsp/trigger_generator.cc $E/beads/resources.cc $E/stmlib/dsp/units.cc $E/stmlib/dsp/atan.cc $E/stmlib/utils/random.cc $E/plaits/resources.cc"
+      $E/beads/dsp/trigger_generator.cc $E/beads/resources.cc $E/stmlib/dsp/units.cc $E/stmlib/dsp/atan.cc $E/stmlib/utils/random.cc $E/plaits/resources.cc
+      $E/elements/dsp/exciter.cc $E/elements/dsp/multistage_envelope.cc $E/elements/dsp/ominous_voice.cc $E/elements/dsp/part.cc $E/elements/dsp/resonator.cc $E/elements/dsp/string.cc $E/elements/dsp/tube.cc $E/elements/dsp/voice.cc $E/elements/resources.cc"
 OSRC="$O/dsp/buffer.cpp $O/dsp/interpolate.cpp $O/synth/saw_osc.cpp $O/synth/saw_tables.cpp $O/synth/adsr.cpp
       $O/synth/wavetable_osc.cpp $O/synth/wavetable_data.cpp $O/synth/wavetable_plaits.cpp $O/synth/oscillator.cpp
       $O/synth/dadsr.cpp $O/synth/mseg.cpp $O/synth/lfo.cpp $O/synth/triple_wave_group.cpp
@@ -26,7 +27,7 @@ OSRC="$O/dsp/buffer.cpp $O/dsp/interpolate.cpp $O/synth/saw_osc.cpp $O/synth/saw
 # the engine is ../core (shared with the Pi kernel); ../core before osc440: core/config/audio_config.h runs osc440 at 44.1 kHz instead of 48 kHz
 emcc -std=c++20 -O3 -fno-trapping-math -msimd128 -msse4.1 -fno-exceptions -Wno-deprecated-enum-float-conversion \
   -DTEST -DOSC440_SST_FILTERS -DSST_FILTER_POOL=80 -DSST_QUAD_POOL=16 -DOSC440_ENV_SILENT=1.0e-3f -DOSC440_DENSE_VOICES -I. -I../core -I$O -I$E -I$L/sst-filters/include -I$L/sst-basic-blocks/include -I$L/simde \
-  platform.cpp ../core/engine.cpp ../core/scenes.cpp ../core/wave_lane.cpp ../core/mods/mods.cpp ../core/sampler.cpp ../core/fx/vinyl.cpp ../core/chords.cpp ../core/drums.cpp ../core/bass.cpp $O/synth/sst_filter.cpp $OSRC $MSRC -o filterlab.wasm \
+  platform.cpp ../core/engine.cpp ../core/scenes.cpp ../core/wave_lane.cpp ../core/mods/mods.cpp ../core/sampler.cpp ../core/fx/vinyl.cpp ../core/chords.cpp ../core/drums.cpp ../core/bass.cpp ../core/modal.cpp $O/synth/sst_filter.cpp $OSRC $MSRC -o filterlab.wasm \
   --no-entry -sSTANDALONE_WASM -sTOTAL_STACK=262144 -sINITIAL_MEMORY=50331648
 # the display: 150 x 112, shown at 4x on the 600 x 450 AMOLED (600 x 448). A copy of board.h and gfx.c with that size.
 mkdir -p screen/gen

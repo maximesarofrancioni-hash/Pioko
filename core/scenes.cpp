@@ -139,6 +139,18 @@ void Vinyl(bool on, int comp, int noise, int wow, float in, float out)
     fl_vin_set(6, 0.f); fl_vin_set(1, (float)comp); fl_vin_set(2, (float)noise); fl_vin_set(3, (float)wow);
     fl_vin_set(4, in); fl_vin_set(5, out); fl_vin_set(0, on ? 1.f : 0.f);
 }
+// track 7, the modal voice (Elements): model (0 modal, 1 string, 2 strings), exciter (contour, bow, blow, strike,
+// mallet, strike timbre), resonator (geometry, brightness, damping, position, space), its lane, gate, octave, pattern
+void Modal(int model, float contour, float bow, float blow, float strike, float mallet, float strikeTimbre,
+           float geometry, float brightness, float damping, float position, float space,
+           int steps, int hits, int rot, float gate, int oct, int pattern, float level)
+{
+    const float k[] = {(float)model, contour, bow, 0.5f, blow, 0.5f, 0.5f, strike, mallet, strikeTimbre,
+                       geometry, brightness, damping, position, space, gate, (float)oct, (float)pattern,
+                       (float)steps, (float)hits, (float)rot};
+    for (int i = 0; i < 21; ++i) fl_trk_set(7, 40 + i, k[i]);
+    fl_trk_set(7, 1, level); fl_trk_set(7, 0, 1.f);
+}
 void Start(float bpm, float swingPct, int prog)
 {
     fl_reset();
@@ -262,10 +274,29 @@ void Acid()
     Vinyl(false, 64, 0, 0, 0.f, 0.f);
 }
 
+// 100 BPM, swung: the modal voice struck like a marimba on the lofi 9th chords, up and down, over a soft pad, a
+// light kit and a round bass
+void ModalScene()
+{
+    Start(100.f, 56.f, chords::kLofi);
+    Modal(0, 0.15f, 0.f, 0.f, 0.85f, 0.35f, 0.45f, 0.32f, 0.55f, 0.45f, 0.3f, 0.55f, 16, 7, 0, 0.5f, 1, 2, 0.6f);
+    Osc(0, "wavetable_drift", "pad", 0, 0, 16, 1, 0, 15.f, -2.f);
+    fl_trk_set(3, 0, 1.f); fl_trk_set(3, 1, 0.75f);
+    Drum(0, 0, 34.f, 0.4f, 0.5f, 0.3f, 1.f, 16, 3, 0);
+    Drum(1, 1, 64.f, 0.75f, 0.25f, 0.8f, 0.45f, 16, 2, 4);
+    Drum(2, 0, 70.f, 0.65f, 0.12f, 0.55f, 0.2f, 16, 6, 1);
+    DrumOff(3);
+    Vcf(3, 17, 5, 125.f, 0.f, 135.f, 0.f, 0.f, 200.f, 1.f, false);
+    Bass(0.1f, 0.5f, 0.f, 3.f, 350.f, 0.4f, 80.f, 2.f, 1, 0, 16, 3, 0);
+    Vcf(6, 17, 5, 64.f, 0.1f, 135.f, 0.f, 8.f, 160.f, 1.f, false);
+    fl_trk_set(6, 1, 0.6f);
+    Vinyl(true, 60, 20, 15, -8.f, -5.f);
+}
+
 struct Scene { const char *name; void (*fn)(); };
 const Scene kScenes[] = {
     {"Lofi hip hop", pyoko_scene_lofi}, {"Boom bap", BoomBap}, {"Deep house", DeepHouse}, {"Dub techno", DubTechno},
-    {"Ambient", Ambient}, {"Trip hop", TripHop}, {"Acid", Acid},
+    {"Ambient", Ambient}, {"Trip hop", TripHop}, {"Acid", Acid}, {"Modal", ModalScene},
 };
 const int kNumScenes = sizeof kScenes / sizeof kScenes[0];
 }   // namespace

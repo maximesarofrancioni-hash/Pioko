@@ -77,6 +77,7 @@ private:
 	boolean			m_bPlaying;
 	int			m_nTrack;		// 0..5: the track the keys edit
 	int			m_nDrumVoice;		// 0..3: the drum voice they edit
+	int			m_nExciter;		// track 7: the exciter k chose last (kExciter)
 	int			m_nScene;
 	int			m_nStyle[2];		// each osc440's style (chords / arp / bass) for when it is back on Euclid
 	const char		*m_pSmpName[2];

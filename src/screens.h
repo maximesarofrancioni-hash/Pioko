@@ -4,14 +4,14 @@
 #pragma once
 #include <stdint.h>
 
-// the screens (fl_ui.c's numbers); ScreenTrack: the edited track's own (SEQ, SAMPLER, DRUMS or BASS)
+// the screens (fl_ui.c's numbers); ScreenTrack: the edited track's own (SEQ, SAMPLER, DRUMS, BASS or MODAL)
 enum TPyokoScreen { ScreenTrack = -1, ScreenVinyl = 3, ScreenFilter = 7, ScreenSeq = 8, ScreenSampler = 13,
-		    ScreenFx = 14, ScreenDrums = 16, ScreenBass = 17 };
+		    ScreenFx = 14, ScreenDrums = 16, ScreenBass = 17, ScreenModal = 18 };
 
 struct TUiState
 {
 	bool bPlaying;
-	int nTrack;			// 0..5: tracks 1 osc440, 2 sampler, 3 drums, 4 sampler 2, 5 osc440 2, 6 bass
+	int nTrack;			// 0..6: tracks 1 osc440, 2 sampler, 3 drums, 4 sampler 2, 5 osc440 2, 6 bass, 7 modal
 	int nDrumVoice;			// 0 kick, 1 snare, 2 closed hat, 3 open hat
 	const char *pScene;		// the scene loaded last
 	const char *pSmpName[2];	// what each sampler holds

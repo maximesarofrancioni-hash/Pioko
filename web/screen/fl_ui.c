@@ -24,7 +24,7 @@
 const theme_t *T = &EMBER;          /* the theme of the frame being drawn (ui_boot.c reads it) */
 uint32_t ui_chord_flash;
 
-enum { SCR_FL_HOME, SCR_FL_FILTER, SCR_FL_EUCLID, SCR_FL_VINYL, SCR_FL_WAVE, SCR_FL_ENV, SCR_FL_LFO, SCR_FL_WFLT, SCR_FL_PLAY, SCR_FL_SHIFT, SCR_FL_MARBLES, SCR_FL_BEADS, SCR_FL_MATRIX, SCR_FL_SAMPLER, SCR_FL_FX, SCR_FL_SAMP_AMP, SCR_FL_DRUMS, SCR_FL_BASS, SCR_FL_N };
+enum { SCR_FL_HOME, SCR_FL_FILTER, SCR_FL_EUCLID, SCR_FL_VINYL, SCR_FL_WAVE, SCR_FL_ENV, SCR_FL_LFO, SCR_FL_WFLT, SCR_FL_PLAY, SCR_FL_SHIFT, SCR_FL_MARBLES, SCR_FL_BEADS, SCR_FL_MATRIX, SCR_FL_SAMPLER, SCR_FL_FX, SCR_FL_SAMP_AMP, SCR_FL_DRUMS, SCR_FL_BASS, SCR_FL_MODAL, SCR_FL_N };
 enum { POP_OFF, POP_FL_KNOB, POP_FL_MODEL };
 enum { ENTER_MS = 140, HOLD_MS = 800, EXIT_MS = 110, BINS = 64 };
 
@@ -66,6 +66,9 @@ static struct {
     int dr_n[4], dr_k[4], dr_r[4], dr_on[4], dr_model[4], dr_sel; uint32_t dr_t[4];
     /* BASS: the note played on each of the last 16 steps (-1 none), its lane, the note sounding */
     int8_t bs_note[16]; int bs_n, bs_k, bs_r, bs_on, bs_cur;
+    /* MODAL (track 7, Elements): model, exciter bow / blow / strike, resonator geometry / brightness / damping /
+     * position / space (0..100), its lane, the note sounding (-1 none), the exciter and resonator meters (0..100) */
+    int el_model, el_exc[3], el_res[5], el_n, el_k, el_r, el_on, el_note, el_mexc, el_mres;
     int sa_atk, sa_dec, sa_lvl, sa_fenv, sa_fdec;   /* the sampler track's AMP: attack, decay ms (0 hold), level %, filter env st, its decay ms */
     char mx_txt[10][16]; int mx_amt[10], mx_n, mx_focus;         /* MATRIX: up to 10 rows, amount -1000..1000 */
     /* ENV: per envelope attack/decay/release ms, sustain %, live level 0..1000 */
@@ -89,7 +92,7 @@ static struct {
 /* ---------------------------------------------------------------- chrome */
 static void status(uint32_t now)
 {
-    static const char *const NAMES[SCR_FL_N] = { "", "", "", "VINYL", "WAVE", "ENV", "TIDES", "FILTER", "SEQ", "SHIFT", "MARBLES", "BEADS", "MATRIX", "SAMPLER", "FX", "AMP", "DRUMS", "BASS" };
+    static const char *const NAMES[SCR_FL_N] = { "", "", "", "VINYL", "WAVE", "ENV", "TIDES", "FILTER", "SEQ", "SHIFT", "MARBLES", "BEADS", "MATRIX", "SAMPLER", "FX", "AMP", "DRUMS", "BASS", "MODAL" };
     char b[16];
     gfx_rect(0, 0, W, 7, T->bg);
     snprintf(b, sizeof b, "%02d", M.screen + 1); gfx_text(b, 2, 1, T->dim, 1);
@@ -556,6 +559,47 @@ static void scr_bass(void)
     mod_foot();
 }
 
+/* MODAL: Elements - the exciter's three levels as bars (lit while it excites), the resonator's controls as rows,
+ * the sounding note big over the resonator's meter, its lane */
+static void scr_modal_draw(void)
+{
+    static const char *const NN[12] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
+    static const char *const EX[3] = { "BOW", "BLW", "STK" }, *const RS[5] = { "GEO", "BRT", "DMP", "POS", "SPC" };
+    mod_head();
+    const int top = GT - 4, bot = GB - 21, h = bot - top;
+    for (int i = 0; i < 3; i++) {
+        int x = 4 + i * 13, v = M.el_exc[i] < 0 ? 0 : M.el_exc[i] > 100 ? 100 : M.el_exc[i], bh = v * h / 100;
+        gfx_frame(x, top, 9, h + 1, T->line);
+        if (bh) gfx_rect(x + 1, bot + 1 - bh, 7, bh, M.el_mexc > 8 && v ? T->accent : T->ink);
+        gfx_text(EX[i], x - 1, bot + 2, T->dim, 1);
+    }
+    for (int i = 0; i < 5; i++) {
+        int y = top + i * 8, v = M.el_res[i] < 0 ? 0 : M.el_res[i] > 100 ? 100 : M.el_res[i];
+        gfx_text(RS[i], 46, y, T->dim, 1);
+        gfx_rect(64, y + 2, 32, 1, T->line);
+        gfx_rect(64, y + 1, v * 32 / 100 > 0 ? v * 32 / 100 : 1, 3, T->ink);
+    }
+    if (M.el_note >= 0) {
+        char b[8];
+        snprintf(b, sizeof b, "%s%d", NN[M.el_note % 12], M.el_note / 12 - 1);
+        gfx_text(b, XR - gfx_text_w(b, 2), top + 2, T->accent, 2);
+    }
+    int m = M.el_mres < 0 ? 0 : M.el_mres > 100 ? 100 : M.el_mres;
+    gfx_rect(102, top + 18, XR - 102, 1, T->line);
+    if (m) gfx_rect(102, top + 17, m * (XR - 102) / 100, 3, T->accent);
+    int ly = GB - 9;
+    gfx_text("EL", 2, ly + 2, M.el_on ? T->dim : T->line, 1);
+    if (!M.el_on) gfx_text("M", 12, ly + 2, T->warn, 1);
+    for (int s = 0; s < 16; s++) {
+        int x = 18 + s * 6;
+        bool hh = euclid_hit(s, M.el_n, M.el_k, M.el_r), here = M.playing && s == M.step;
+        if (hh) gfx_rect(x, ly, 5, 9, here ? T->accent : M.el_on ? T->ink : T->line);
+        else if (here) gfx_frame(x, ly, 5, 9, T->accent);
+        else gfx_rect(x + 2, ly + 4, 1, 1, T->line);
+    }
+    mod_foot();
+}
+
 /* ---------------------------------------------------------------- PLAY: the wave lane - preset, chords, pattern */
 static void scr_play(uint32_t now)
 {
@@ -948,6 +992,7 @@ API void scr_init(void)
     M.fc = 440; M.boot_on = 1; M.sel = 1; M.v_on = 1; M.v_comp = 64; M.p_on = 1; M.p_steps = 16; M.e_focus = 1;
     strcpy(M.chords, "AM|F|C|G");
     for (int i = 0; i < 16; i++) M.bs_note[i] = -1;
+    M.el_note = -1;
     M.bs_cur = -1;
     strcpy(M.fam, "PYOKO");
 }
@@ -998,6 +1043,11 @@ API void scr_drum(int v, int n, int k, int r, int on, int model)
 API void scr_drum_hit(int v, uint32_t now) { if (v >= 0 && v < 4) M.dr_t[v] = now; }
 API void scr_drum_sel(int v) { M.dr_sel = v; }
 API void scr_bass_lane(int n, int k, int r, int on) { M.bs_n = n; M.bs_k = k; M.bs_r = r; M.bs_on = on; }
+API void scr_modal(int model, int bow, int blow, int strike, int geo, int bright, int damp, int pos, int space)
+{ M.el_model = model; M.el_exc[0] = bow; M.el_exc[1] = blow; M.el_exc[2] = strike;
+  M.el_res[0] = geo; M.el_res[1] = bright; M.el_res[2] = damp; M.el_res[3] = pos; M.el_res[4] = space; }
+API void scr_modal_lane(int n, int k, int r, int on) { M.el_n = n; M.el_k = k; M.el_r = r; M.el_on = on; }
+API void scr_modal_live(int note, int exc, int res) { M.el_note = note; M.el_mexc = exc; M.el_mres = res; }
 API void scr_bass_step(int step, int note) { M.bs_note[step & 15] = (int8_t)(note < 0 || note > 127 ? -1 : note); }
 API void scr_bass_cur(int note) { M.bs_cur = note; }
 API void scr_beads_state(int time, int size, int dens, int pitch, int freeze, int in, int out)
@@ -1133,6 +1183,7 @@ API int scr_frame(uint32_t now)
         case SCR_FL_SAMP_AMP: scr_samp_amp(); break;
         case SCR_FL_DRUMS: scr_drums(now); break;
         case SCR_FL_BASS: scr_bass(); break;
+        case SCR_FL_MODAL: scr_modal_draw(); break;
         default: scr_wave(now); break;
         }
         status(now);

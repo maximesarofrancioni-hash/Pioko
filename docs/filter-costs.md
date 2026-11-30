@@ -59,6 +59,7 @@ sample demos):
 | Ambient      | 4.21 G   | 3.39 G             | 2.89 G                | 2.12 G             |
 | Trip hop     |          |                    |                       | 2.47 G             |
 | Acid         |          |                    |                       | 0.60 G             |
+| Modal        |          |                    |                       | 2.43 G             |
 
 "The rest", each measured on its own:
 
@@ -107,3 +108,26 @@ g++ -std=c++20 -O2 -fno-exceptions -DTEST -DOSC440_SST_FILTERS -msse4.1 -Icore -
   -I$LIBS/sst-filters/include -I$LIBS/sst-basic-blocks/include -I$LIBS/simde \
   host/fbench.cpp third_party/pico-osc440/src/synth/sst_filter.cpp -o fbench && ./fbench
 ```
+
+## Beads and the modal voice (Elements)
+
+16 s of each, callgrind instructions.
+
+Beads costs the same whatever plays, about 42 M instructions a second (950 a sample), all the time it is on: 673 M in
+16 s of Dub techno (15 % of the engine), 677 M of Ambient (12 %); its granular part 300 M, its reverb 239 M, the
+rest (grain triggers, delay, mix) about 135 M. Off, it costs nothing (five of the scenes).
+
+The modal voice (track 7) runs Elements at 32 kHz, resampled to 44.1 kHz, and is skipped while silent (no gate and
+0.5 s under -100 dB). Track 7 alone, struck 3 times a bar, about 60 % of the time sounding:
+
+| Resonator model | 16 s       | of which the resonator   |
+|-----------------|-----------:|--------------------------|
+| Modal           | 1.94 G     | 1.54 G (64 modes + 8 bowed waveguides per sample) |
+| String          | 0.53 G     | 0.11 G (the string)      |
+| Strings         | 0.98 G     | 0.56 G                   |
+
+Its reverb is 157 M, the exciter 57 M, the resampling about 65 M. The modal model is the dearest: every mode runs on
+every sample whatever the patch, and the 8 bowed waveguides run even with the bow at 0. In the Modal scene it is 0.52
+of its 2.43 G. Untouched for now (Elements is unmodified); a copy whose modes run four to a SIMD register, with the
+bowed modes skipped while the bow is silent, would roughly halve it.
+

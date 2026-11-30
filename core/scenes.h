@@ -15,8 +15,8 @@ int pyoko_lane_preset(int lane);                // the preset last loaded there 
 // varispeed, Beads bypassed. (The page also sets the SP-303 Vinyl Sim, which only the page runs.)
 void pyoko_scene_lofi();
 
-// all the scenes: 0 Lofi hip hop, then Boom bap, Deep house, Dub techno, Ambient, Trip hop, Acid. Each starts from the
-// engine's defaults (fl_reset) and sets the six tracks, the modulation and the FX.
+// all the scenes: 0 Lofi hip hop, then Boom bap, Deep house, Dub techno, Ambient, Trip hop, Acid, Modal. Each starts from the
+// engine's defaults (fl_reset) and sets the seven tracks, the modulation and the FX.
 int pyoko_scene_count();
 const char *pyoko_scene_name(int i);
 void pyoko_scene_load(int i);

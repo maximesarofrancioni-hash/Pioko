@@ -37,6 +37,18 @@ int main(int argc, char **argv)
         if (argc > 3 && strcmp(argv[3], "lofi")) pyoko_scene_load(atoi(argv[3])); else if (argc > 3) pyoko_scene_lofi();
     }
     if (getenv("OSC2DARK")) { fl_wave_sel(1); fl_wave_set(7, 40.f); fl_wave_set(8, 0.5f); fl_wave_sel(0); }
+    if (getenv("MODAL"))      // track 7 on: MODAL=model (0 modal, 1 string, 2 strings)
+    {
+        fl_trk_set(7, 0, 1.f); fl_trk_set(7, 40, (float)atoi(getenv("MODAL")));
+        if (getenv("MODALSOLO"))
+        {
+            for (int w = 0; w < 2; ++w) { fl_wave_sel(w); fl_wave_cfg(4, 1.f); }
+            fl_wave_sel(0);
+            for (int s = 0; s < 2; ++s) { fl_smp_sel(s); fl_smp_set(10, 0.f); }
+            fl_smp_sel(0); fl_trk_set(3, 0, 0.f); fl_trk_set(6, 0, 0.f); fl_vin_set(0, 0.f); fl_mod_set(3, 0, 0.f);
+        }
+        if (getenv("MODALBOW")) { fl_trk_set(7, 42, 0.7f); fl_trk_set(7, 47, 0.2f); fl_trk_set(7, 41, 0.8f); fl_trk_set(7, 55, 3.f); }
+    }
     if (getenv("OSC2OFF")) { fl_wave_sel(1); fl_wave_cfg(4, 1.f); fl_wave_sel(0); }
     if (getenv("BASSOPEN")) { fl_trk_set(6, 12, 135.f); fl_trk_set(6, 14, 0.f); fl_trk_set(6, 18, 0.f); }
     const long frames = (long)(secs * sr);

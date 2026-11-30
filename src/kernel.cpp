@@ -23,9 +23,14 @@ static int ClampI (int x, int lo, int hi) { return x < lo ? lo : (x > hi ? hi : 
 
 static const char *const kSeqName[] = {"Euclid", "Marbles", "shift"};
 static const char *const kStyleName[] = {"chords", "arp", "bass"};
-static const char *const kTrackName[] = {"osc440", "sampler", "drums", "sampler 2", "osc440 2", "bass"};
+static const char *const kTrackName[] = {"osc440", "sampler", "drums", "sampler 2", "osc440 2", "bass", "modal"};
 static const char *const kVoiceName[] = {"kick", "snare", "closed hat", "open hat"};
 static const char *const kPatternName[] = {"root", "octaves", "root-fifth", "arp"};
+static const char *const kModalPattern[] = {"root", "up", "up-down", "random"};
+static const char *const kModalModel[] = {"modal", "string", "strings"};
+// track 7's exciters (k): bow, blow, strike levels and contour
+static const float kExciter[4][4] = {{0.f, 0.f, 0.85f, 0.15f}, {0.7f, 0.f, 0.15f, 0.8f}, {0.f, 0.7f, 0.f, 0.7f}, {0.5f, 0.f, 0.6f, 0.5f}};
+static const char *const kExciterName[4] = {"strike", "bow", "blow", "bow + strike"};
 
 CKernel::CKernel (void)
 :	m_Timer (&m_Interrupt),
@@ -47,6 +52,7 @@ CKernel::CKernel (void)
 	m_bPlaying (TRUE),
 	m_nTrack (0),
 	m_nDrumVoice (0),
+	m_nExciter (0),
 	m_nScene (0),
 	m_nLastBar (-1),
 	m_nBusyTicks (0),
@@ -278,6 +284,10 @@ void CKernel::Pattern (int t, int &nSteps, int &nHits, int &nRot)
 		nSteps = (int) fl_drum_get (m_nDrumVoice, 7); nHits = (int) fl_drum_get (m_nDrumVoice, 8);
 		nRot = (int) fl_drum_get (m_nDrumVoice, 9);
 	}
+	else if (t == 6)
+	{
+		nSteps = (int) fl_trk_get (7, 58); nHits = (int) fl_trk_get (7, 59); nRot = (int) fl_trk_get (7, 60);
+	}
 	else
 	{
 		nSteps = (int) fl_trk_get (6, 30); nHits = (int) fl_trk_get (6, 31); nRot = (int) fl_trk_get (6, 32);
@@ -298,6 +308,7 @@ void CKernel::SetPattern (int t, int nSteps, int nHits, int nRot)
 		fl_drum_set (m_nDrumVoice, 7, (float) nSteps); fl_drum_set (m_nDrumVoice, 8, (float) nHits);
 		fl_drum_set (m_nDrumVoice, 9, (float) nRot);
 	}
+	else if (t == 6) { fl_trk_set (7, 58, (float) nSteps); fl_trk_set (7, 59, (float) nHits); fl_trk_set (7, 60, (float) nRot); }
 	else { fl_trk_set (6, 30, (float) nSteps); fl_trk_set (6, 31, (float) nHits); fl_trk_set (6, 32, (float) nRot); }
 }
 
@@ -362,6 +373,21 @@ void CKernel::HandleKey (char c)
 	unsigned nMs = CTimer::GetClockTicks () / 1000;
 	int nShow = 0;			// the screen the key shows: 0 none, else a TPyokoScreen
 
+	// the modal voice (7) has no VCF: the VCF keys play its resonator - [ ] model, f/F geometry, g/G brightness,
+	// e/E damping, r/R position, { } space
+	if (t == 6 && c && strchr ("[]{}fFgGeErR", c))
+	{
+		auto nudge = [] (int k, float d) { fl_trk_set (7, k, Clamp (fl_trk_get (7, k) + d, 0.f, 1.f)); };
+		const float d = (c >= 'A' && c <= 'Z') || c == '}' ? 0.05f : -0.05f;
+		if (c == '[' || c == ']') fl_trk_set (7, 40, (float) (((int) fl_trk_get (7, 40) + (c == ']' ? 1 : 2)) % 3));
+		else if (c == '{' || c == '}') nudge (54, d);
+		else nudge (c == 'f' || c == 'F' ? 50 : c == 'g' || c == 'G' ? 51 : c == 'e' || c == 'E' ? 52 : 53, d);
+		pyoko_ui::Show (ScreenTrack, nMs);
+		UiSettings ();
+		PrintStatus ();
+		return;
+	}
+
 	switch (c)
 	{
 	case ' ': m_bPlaying = !m_bPlaying; m_Logger.Write (FromKernel, LogNotice, m_bPlaying ? "Play" : "Pause"); return;
@@ -373,7 +399,7 @@ void CKernel::HandleKey (char c)
 		fl_set (7, (float) (sw - 50) / 50.f);
 		break;
 	}
-	case '1': case '2': case '3': case '4': case '5': case '6': m_nTrack = c - '1'; nShow = ScreenTrack; break;
+	case '1': case '2': case '3': case '4': case '5': case '6': case '7': m_nTrack = c - '1'; nShow = ScreenTrack; break;
 	case 'c':			// the song's progression
 		fl_wave_cfg (5, (float) (((int) fl_wave_cfg_get (5) + 1) % fl_num_progressions ()));
 		nShow = ScreenTrack;
@@ -403,7 +429,7 @@ void CKernel::HandleKey (char c)
 	case 'g': case 'G': SetVcf (t, 3, Clamp (Vcf (t, 3) + (c == 'G' ? 3.f : -3.f), 20.f, 135.f)); nShow = ScreenFilter; break;
 	case 'e': case 'E': SetVcf (t, 4, Clamp (Vcf (t, 4) + (c == 'E' ? 0.05f : -0.05f), 0.f, 1.f)); nShow = ScreenFilter; break;
 	case 'r': case 'R': SetVcf (t, 5, Clamp (Vcf (t, 5) + (c == 'R' ? 0.05f : -0.05f), 0.f, 1.f)); nShow = ScreenFilter; break;
-	case 'p': SetVcf (t, 6, Vcf (t, 6) > 0.5f ? 0.f : 1.f); nShow = ScreenFilter; break;
+	case 'p': if (t == 6) return; SetVcf (t, 6, Vcf (t, 6) > 0.5f ? 0.f : 1.f); nShow = ScreenFilter; break;
 
 	// osc440 (tracks 1, 5): preset, style, octave; the bass (6): pattern, octave
 	case 'n': case 'N':
@@ -424,6 +450,7 @@ void CKernel::HandleKey (char c)
 			if (SeqOf (t) == 0) SetSeq (t, 0);
 		}
 		else if (t == 5) fl_trk_set (6, 29, (float) (((int) fl_trk_get (6, 29) + 1) % 4));
+		else if (t == 6) fl_trk_set (7, 57, (float) (((int) fl_trk_get (7, 57) + 1) % 4));
 		else if (t == 2) fl_drum_set (m_nDrumVoice, 0, fl_drum_get (m_nDrumVoice, 0) > 0.5f ? 0.f : 1.f);
 		else return;
 		nShow = ScreenTrack;
@@ -436,12 +463,21 @@ void CKernel::HandleKey (char c)
 			fl_wave_sel (0);
 		}
 		else if (t == 5) fl_trk_set (6, 28, (float) ClampI ((int) fl_trk_get (6, 28) + (c == 'O' ? 1 : -1), -2, 2));
+		else if (t == 6) fl_trk_set (7, 56, (float) ClampI ((int) fl_trk_get (7, 56) + (c == 'O' ? 1 : -1), -2, 2));
 		else return;
 		nShow = ScreenTrack;
 		break;
 
 	// the samplers (2, 4): demo, resample, pitch; the drums (3): voice, its note
 	case 'k':
+		if (t == 6)			// the modal voice: the next exciter
+		{
+			m_nExciter = (m_nExciter + 1) % 4;
+			const float *x = kExciter[m_nExciter];
+			fl_trk_set (7, 42, x[0]); fl_trk_set (7, 44, x[1]); fl_trk_set (7, 47, x[2]); fl_trk_set (7, 41, x[3]);
+			nShow = ScreenTrack;
+			break;
+		}
 		if (t != 1 && t != 3) return;
 		fl_smp_sel (t == 3); fl_smp_demo (); fl_smp_sel (0);
 		m_pSmpName[t == 3] = t == 3 ? "mallets" : "demo break";
@@ -463,11 +499,15 @@ void CKernel::HandleKey (char c)
 			fl_smp_sel (0);
 		}
 		else if (t == 2) fl_drum_set (m_nDrumVoice, 1, Clamp (fl_drum_get (m_nDrumVoice, 1) + (c == 'J' ? 1.f : -1.f), 20.f, 90.f));
+		else if (t == 6)		// the modal voice: the exciters' timbres together
+			for (int k = 43; k <= 49; k += 3) fl_trk_set (7, k, Clamp (fl_trk_get (7, k) + (c == 'J' ? 0.05f : -0.05f), 0.f, 1.f));
 		else return;
 		nShow = ScreenTrack;
 		break;
-	case 'a': if (t != 2) return; m_nDrumVoice = (m_nDrumVoice + 1) % 4; nShow = ScreenTrack; break;
-	case 'A': if (t != 2) return; fl_drum_set (m_nDrumVoice, 6, fl_drum_get (m_nDrumVoice, 6) > 0.5f ? 0.f : 1.f); nShow = ScreenTrack; break;
+	case 'a': if (t == 6) { fl_trk_set (7, 41, Clamp (fl_trk_get (7, 41) - 0.05f, 0.f, 1.f)); nShow = ScreenTrack; break; }
+		if (t != 2) return; m_nDrumVoice = (m_nDrumVoice + 1) % 4; nShow = ScreenTrack; break;
+	case 'A': if (t == 6) { fl_trk_set (7, 41, Clamp (fl_trk_get (7, 41) + 0.05f, 0.f, 1.f)); nShow = ScreenTrack; break; }
+		if (t != 2) return; fl_drum_set (m_nDrumVoice, 6, fl_drum_get (m_nDrumVoice, 6) > 0.5f ? 0.f : 1.f); nShow = ScreenTrack; break;
 
 	// FX
 	case 'B': fl_mod_set (3, 0, fl_get (20) > 0.5f ? 0.f : 1.f); nShow = ScreenFx; break;
@@ -559,8 +599,19 @@ void CKernel::PrintStatus (void)
 			m_bPlaying ? "playing" : "paused", pyoko_scene_name (m_nScene), (double) fl_get (4),
 			(int) (fl_get (7) * 50.f + 50.5f), fl_chord_name (prog, 0), fl_chord_name (prog, 1),
 			fl_chord_name (prog, 2), fl_chord_name (prog, 3), m_nTrack + 1);
-	for (int t = 0; t < 6; t++)
+	for (int t = 0; t < 7; t++)
 	{
+		if (t == 6)
+		{
+			int n, k, r;
+			Pattern (t, n, k, r);
+			m_Logger.Write (FromKernel, LogNotice, "%c 7 %-9s %-3s %s, %s, oct %d, bow %d%% blow %d%% strike %d%% | %s | E(%d,%d)+%d",
+					t == m_nTrack ? '>' : ' ', kTrackName[6], TrackOn (6) ? "on" : "off",
+					kModalModel[(int) fl_trk_get (7, 40) % 3], kModalPattern[(int) fl_trk_get (7, 57) & 3],
+					(int) fl_trk_get (7, 56), (int) (fl_trk_get (7, 42) * 100.f + .5f), (int) (fl_trk_get (7, 44) * 100.f + .5f),
+					(int) (fl_trk_get (7, 47) * 100.f + .5f), kSeqName[SeqOf (6) % 3], k, n, r);
+			continue;
+		}
 		int n, k, r;
 		Pattern (t, n, k, r);
 		CString Src;
@@ -592,13 +643,16 @@ void CKernel::PrintStatus (void)
 void CKernel::PrintHelp (void)
 {
 	m_Logger.Write (FromKernel, LogNotice,
-		"Keys: space play/pause, l/L scene -/+, t/T tempo, s/S swing, c chords, 1-6 edit track, Tab screen, i status, ? help");
+		"Keys: space play/pause, l/L scene -/+, t/T tempo, s/S swing, c chords, 1-7 edit track, Tab screen, i status, ? help");
 	m_Logger.Write (FromKernel, LogNotice,
 		"Track: m on/off, q sequencer (Euclid/Marbles/shift), z/x hits, ,/. steps, v/b rotate, [ ] { } filter models, "
 		"f/F g/G cutoffs, e/E r/R resonances, p series/parallel");
 	m_Logger.Write (FromKernel, LogNotice,
 		"Osc (1, 5): n/N preset, y chords/arp/bass, o/O octave | Samplers (2, 4): k demo, w resample, j/J pitch | "
 		"Drums (3): a voice, A voice on/off, y model, j/J tune | Bass (6): y pattern, o/O octave");
+	m_Logger.Write (FromKernel, LogNotice,
+		"Modal (7): k exciter (strike/bow/blow/bow+strike), a/A contour, j/J timbre, y pattern, o/O octave, "
+		"[ ] resonator model, f/F geometry, g/G brightness, e/E damping, r/R position, { } space");
 	m_Logger.Write (FromKernel, LogNotice,
 		"FX: B Beads on/off | V Vinyl Sim on/off, h/H comp, u/U noise, d/D wow, ( ) input dB, - = output dB, "
 		"C compressor firmware/reconstructed");

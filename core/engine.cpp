@@ -1,7 +1,7 @@
 // Pyoko's engine: six tracks, each a generator -> VCF -> AMP sequenced by its Euclidean pattern, Marbles or the
 // shift register, on one 16th-note clock and the song's chords (chords.h):
 //   1 osc440 (two sst-filters models per voice)   2 the sampler   3 drums (Plaits' models)
-//   4 a second sampler   5 a second osc440   6 a mono bass
+//   4 a second sampler   5 a second osc440   6 a mono bass   7 a modal voice (Mutable Instruments Elements)
 // (tracks 2, 3, 4 and 6 through a VCF of two sst-filters models), Tides modulating, Beads and the Vinyl Sim on the
 // mix. Tracks 3 to 6 start off: with them off the engine sounds exactly as the two-track one did. Its C API (engine.h) is the WebAssembly exports of the browser build and what the Pi 4
 // kernel and the host renderer call. The platform supplies the sampler's memory (pyoko_sample_ram()).
@@ -10,6 +10,7 @@
 #include "sampler.h"
 #include "drums.h"
 #include "bass.h"
+#include "modal.h"
 #include "chords.h"
 #include "mods/mods.h"
 #include "synth/sst_filter.h"
@@ -50,6 +51,7 @@ static void ResetTrack(SmpTrack &t)
 }
 static Drums drums;
 static MonoBass bass;
+static ModalTrack modal;              // track 7: its own on / level / sequencer; no VCF (Elements has its own)
 static int waveSel = 0, smpSel = 0;    // the instance the fl_wave_* / fl_smp_* calls address
 static float smpInfo[32];
 static uint8_t smpOv[256];
@@ -84,7 +86,7 @@ API void fl_init(float sr)
     for (float &a : applied) a = 0.f;
     smp = Sampler(); smp2 = Sampler();
     wave2.mute = true; wave2Quiet = ~0u; g_progression = 0;
-    drums.Init(sr); bass = MonoBass(); bass.Init(sr);
+    drums.Init(sr); bass = MonoBass(); bass.Init(sr); modal.Init(sr);
     ResetTrack(trk); ResetTrack(trk2); ResetTrack(drumTrk); ResetTrack(bassTrk);
     drumTrk.on = false; bassTrk.on = false;
     mods::MarblesInit(sr / kBlock);
@@ -172,8 +174,10 @@ API void fl_render()
         smp2.Tick(step, bar, sp16);
         if (drumTrk.on && drumTrk.seq == 0) drums.Tick(step);
         if (bassTrk.on && bassTrk.seq == 0) bass.Tick(step, bar, sp16);
+        if (modal.on && modal.seq == 0) modal.Tick(step, bar, sp16);
         const bool shiftNew = (!wave2.mute && wave2.mode == WaveLane::kShift) || (smp2.on && trk2.seq == 2) ||
-                              (drumTrk.on && drumTrk.seq == 2) || (bassTrk.on && bassTrk.seq == 2);
+                              (drumTrk.on && drumTrk.seq == 2) || (bassTrk.on && bassTrk.seq == 2) ||
+                              (modal.on && modal.seq == 2);
         if (wave.mode == WaveLane::kShift || trk.seq == 2 || shiftNew)
         {
             // the register advances on every 16th (once, whichever tracks it plays); the gate mode decides which
@@ -200,6 +204,8 @@ API void fl_render()
                 }
                 if (bassTrk.on && bassTrk.seq == 2 && gate(bass.Hit(step)))
                     bass.Note(33 + 12 * bass.octave + n, step % 4 == 0 ? 1.f : 0.8f, bass.gate * sp16);
+                if (modal.on && modal.seq == 2 && gate(modal.Hit(step)))
+                    modal.Note(57 + 12 * modal.octave + n - 12, step % 4 == 0 ? 0.9f : 0.7f, modal.gate * sp16);
             }
         }
         tick = true;
@@ -231,6 +237,8 @@ API void fl_render()
             smp2.Trigger((int)(unitX(2) * smp2.NumSlices()));
         if (bassTrk.on && bassTrk.seq == 1 && marbles.rise[0])
             bass.Note(33 + 12 * bass.octave + (int)std::lround(marbles.x[0] * 12.f), 0.9f, bass.gate * sp16);
+        if (modal.on && modal.seq == 1 && marbles.rise[1])     // the modal voice on t2 / X2
+            modal.Note(57 + 12 * modal.octave + (int)std::lround(marbles.x[1] * 12.f), 0.8f, modal.gate * sp16);
         if (drumTrk.on && drumTrk.seq == 1)
         {
             if (marbles.rise[0] && drums.v[Drums::kKick].on) drums.Trigger(Drums::kKick, 0.9f);
@@ -276,6 +284,8 @@ API void fl_render()
         RunVcf(bassTrk, mono, bass.Triggers());
         for (int i = 0; i < kBlock; ++i) { outL[i] += mono[i] * bassTrk.level; outR[i] += mono[i] * bassTrk.level; }
     }
+    // track 7, the modal voice: stereo, rendered while a note is held and until its tail has died away
+    modal.Render(outL, outR, kBlock);
     // track 4, the second sampler: resamples the mix so far, then plays into it
     smp2.Capture(outL, outR, kBlock);
     if (smp2.on || smp2.VoicePos(0) >= 0.f || smp2.VoicePos(1) >= 0.f || smp2.VoicePos(2) >= 0.f || smp2.VoicePos(3) >= 0.f)
@@ -570,8 +580,34 @@ API void fl_drum_trigger(int voice) { drums.Trigger(voice, 0.8f); }
 // The bass: 20 wave, 21 sub, 22 glide ms, 23 attack ms, 24 decay ms, 25 sustain, 26 release ms, 27 gate (16ths),
 // 28 octave, 29 pattern (0 root, 1 octaves, 2 root-fifth, 3 arp), 30 steps, 31 hits, 32 rotate.
 static SmpTrack *TrackOf(int t) { return t == 2 ? &trk : t == 3 ? &drumTrk : t == 4 ? &trk2 : t == 6 ? &bassTrk : nullptr; }
+// Track 7, the modal voice: 0 on, 1 level, 2 sequencer; Elements: 40 model (0 modal, 1 string, 2 strings),
+// 41 contour, 42 bow, 43 bow timbre, 44 blow, 45 flow, 46 blow timbre, 47 strike, 48 mallet, 49 strike timbre,
+// 50 geometry, 51 brightness, 52 damping, 53 position, 54 space (all 0..1); 55 gate (16ths), 56 octave,
+// 57 pattern (0 root, 1 up, 2 up-down, 3 random chord tones), 58 steps, 59 hits, 60 rotate.
+static float *ModalParam(int key)
+{
+    float *k[] = {&modal.contour, &modal.bow, &modal.bowTimbre, &modal.blow, &modal.flow, &modal.blowTimbre,
+                  &modal.strike, &modal.mallet, &modal.strikeTimbre, &modal.geometry, &modal.brightness,
+                  &modal.damping, &modal.position, &modal.space};
+    return key >= 41 && key <= 54 ? k[key - 41] : nullptr;
+}
+static int *ModalInt(int key)
+{
+    int *k[] = {&modal.octave, &modal.pattern, &modal.steps, &modal.hits, &modal.rot};
+    return key == 40 ? &modal.model : key == 2 ? &modal.seq : key >= 56 && key <= 60 ? k[key - 56] : nullptr;
+}
 API void fl_trk_set(int t, int key, float v)
 {
+    if (t == 7)
+    {
+        auto cl = [](float x) { return x < 0.f ? 0.f : (x > 1.f ? 1.f : x); };
+        if (key == 0) modal.on = v > 0.5f;
+        else if (key == 1) modal.level = v;
+        else if (key == 55) modal.gate = v;
+        else if (float *f = ModalParam(key)) *f = cl(v);
+        else if (int *i = ModalInt(key)) *i = (int)v;
+        return;
+    }
     SmpTrack *p = TrackOf(t);
     if (!p) return;
     SmpTrack &k = *p;
@@ -601,6 +637,15 @@ API void fl_trk_set(int t, int key, float v)
 }
 API float fl_trk_get(int t, int key)
 {
+    if (t == 7)
+    {
+        if (key == 0) return modal.on ? 1.f : 0.f;
+        if (key == 1) return modal.level;
+        if (key == 55) return modal.gate;
+        if (float *f = ModalParam(key)) return *f;
+        if (int *i = ModalInt(key)) return (float)*i;
+        return 0.f;
+    }
     SmpTrack *p = TrackOf(t);
     if (!p) return 0.f;
     const SmpTrack &k = *p;
@@ -628,14 +673,17 @@ API float fl_trk_get(int t, int key)
 }
 // live state for the page and the display: [0..3] drum voice triggers, [4] bass triggers, [5] the bass's note
 // (-1 none), [6] 1 while it sounds, [7] track 5's held notes, [8] track 5's chord, [9] the second sampler's
-// triggers, [10] its last slice, [11] the progression
-static float trkInfo[16];
+// triggers, [10] its last slice, [11] the progression, [12] the modal voice's triggers, [13] its note (-1 none),
+// [14] 1 while it renders, [15] its exciter meter, [16] its resonator meter
+static float trkInfo[24];
 API float *fl_trk_info()
 {
     for (int v = 0; v < Drums::kVoices; ++v) trkInfo[v] = (float)drums.Triggers(v);
     trkInfo[4] = (float)bass.Triggers(); trkInfo[5] = (float)bass.CurrentNote(); trkInfo[6] = bass.Sounding() ? 1.f : 0.f;
     trkInfo[7] = (float)wave2.notesHeld; trkInfo[8] = (float)wave2.lastChord;
     trkInfo[9] = (float)smp2.Triggers(); trkInfo[10] = (float)smp2.LastSlice(); trkInfo[11] = (float)g_progression;
+    trkInfo[12] = (float)modal.Triggers(); trkInfo[13] = (float)modal.CurrentNote(); trkInfo[14] = modal.Awake() ? 1.f : 0.f;
+    trkInfo[15] = modal.Exciter(); trkInfo[16] = modal.Resonator();
     return trkInfo;
 }
 API int fl_num_progressions() { return chords::kCount; }
