@@ -1227,7 +1227,7 @@ const tstep=(f,l,v)=>`<div class="stepw"><span class="legend">${l}</span><div cl
 const TNAME={3:'Drums',4:'Sampler 2',5:'Osc 2',6:'Bass',7:'Modal',8:'Beads',9:'Drums 2',10:'Bass 2'};
 function txLane(t){const T=TX[t];return DR(t)?T.d[T.voice]:T}
 function txRender(){if(track<3)return;const t=track,T=TX[t],V=T.vcf,L=txLane(t);TXK[t]=txKnobs(t);const K=TXK[t];
- const knobs=(host,list)=>{const h=$(host);list.forEach(k=>encoder(h,k,k=>k.set(k.v)))};
+ const knobs=(host,list)=>{const h=$(host);if(!h)return;list.forEach(k=>encoder(h,k,k=>k.set(k.v)))};
  // SEQ: on, sequencer, the pattern (the drum voice's), the track's own choices
  $('tx-seq').innerHTML=`<div class="vrow"><button id="tx-on" aria-pressed="${!!T.on}">${TNAME[t]} ${T.on?'on':'off'}</button>
   ${t===8?`<span class="legend">Seeds</span>${tseg('tx-seq-s',['Density','Wave notes','16ths','Lane'],T.seq)}`:`<span class="legend">Sequencer</span>${tseg('tx-seq-s',['Euclid','Marbles','Shift'],T.seq)}`}
@@ -1248,17 +1248,23 @@ function txRender(){if(track<3)return;const t=track,T=TX[t],V=T.vcf,L=txLane(t);
   :t===4?`<div class="vrow"><span class="legend">Sample</span>${tseg('tx-demo',['Drum break','Mallets'],T.demo)}<span class="legend">Pitch</span>${tseg('tx-pmode',['Varispeed','Keep time'],T.pmode)}</div><div class="knobs" id="tx-gk"></div>`
   :t===5?`<div class="browser"><select id="tx-pre" aria-label="Osc 2 preset">${groups.map(g=>`<optgroup label="${g.replace(/_/g,' ')}">${WP.presets.map((p,i)=>p.group===g?`<option value="${i}"${i===T.pre?' selected':''}>${p.name}</option>`:'').join('')}</optgroup>`).join('')}</select></div><div class="knobs" id="tx-gk"></div>`
   :t===8?`<div class="knobs" id="tx-gk"></div><p class="note">The same controls as on the FX page.</p>`
-  :t===7?`<div class="vrow"><span class="legend">Resonator</span>${tseg('tx-emodel',['Modal','String','Strings'],T.model)}</div><h3>Exciter</h3><div class="knobs" id="tx-gk"></div><h3>Resonator</h3><div class="knobs" id="tx-gk2"></div>`
+  :t===7?''
   :`<div class="knobs" id="tx-gk"></div>`;
  $('tx-gen1').innerHTML=$('tx-gen2').innerHTML='';
- const gh=curSec==='sampler'?'tx-gen2':'tx-gen1';$(gh).innerHTML=`<div class="wgrid one"><div class="wsec"><h3>${TNAME[t]}</h3>${gen}</div></div>`;
+ const gh=curSec==='sampler'?'tx-gen2':'tx-gen1';
+ // the modal voice as Elements' panel: the exciter's three sections, then the resonator
+ const res=`<div class="wsec"><h3>Resonator<span class="sp"></span>${tseg('tx-emodel',['Modal','String','Strings'],T.model)}</h3><div class="knobs" id="tx-gk2"></div></div>`;
+ $(gh).innerHTML=t===7?`<div class="wgrid three"><div class="wsec"><h3>Bow</h3><div class="knobs" id="tx-ex0"></div></div><div class="wsec"><h3>Blow</h3><div class="knobs" id="tx-ex1"></div></div><div class="wsec"><h3>Strike</h3><div class="knobs" id="tx-ex2"></div></div></div><div class="wgrid one">${res}</div>`
+  :`<div class="wgrid one"><div class="wsec"><h3>${TNAME[t]}</h3>${gen}</div></div>`;
  knobs('tx-gk',DR(t)?[K.note,K.tone,K.decay,K.extra,K.vlevel,K.level]:t===4?[K.pitch,K.level,K.start,K.end]:t===5?[K.vol,K.gate]:t===8?MK.beads.map(m=>K['b'+m.key]):t===7?[K.contour,K.bow,K.bowT,K.blow,K.flow,K.blowT,K.strike,K.mallet,K.strikeT]:[K.wave,K.sub,K.glide,K.gate,K.level]);
- if(t===7)knobs('tx-gk2',[K.geo,K.bright,K.damp,K.pos,K.space]);
+ if(t===7){const as=(k,l)=>Object.assign(Object.create(k),{l});   // the same control, named for its section
+  knobs('tx-ex0',[as(K.bow,'Level'),as(K.bowT,'Timbre')]);knobs('tx-ex1',[as(K.blow,'Level'),as(K.flow,'Flow'),as(K.blowT,'Timbre')]);
+  knobs('tx-ex2',[as(K.strike,'Level'),as(K.mallet,'Mallet'),as(K.strikeT,'Timbre')]);knobs('tx-gk2',[K.geo,K.bright,K.damp,K.pos,K.space])}
  // VCF (track 7 has none: its resonator; track 8 none: Beads)
  if(t===8){$('tx-vcf').innerHTML=`<p class="note">Beads has no filter: its controls are on its GEN page and the FX page.</p>`;
   $('tx-amp').innerHTML=`<div class="wgrid one"><div class="wsec"><h3>Beads out</h3><div class="knobs" id="tx-ak"></div></div></div><p class="note">The level applies when Beads takes a track or the external input; on the mix it replaces the mix (dry / wet).</p>`;
   knobs('tx-ak',[K.level,K.b7,K.b8]);txWire(t);return}
- if(t===7){$('tx-vcf').innerHTML=`<div class="wgrid one"><div class="wsec"><h3>Modal resonator</h3><div class="knobs" id="tx-f1"></div></div></div><p class="note">Elements has no filter after it: its resonator shapes the sound.</p>`;
+ if(t===7){$('tx-vcf').innerHTML=`<div class="wgrid one"><div class="wsec"><h3>Resonator<span class="sp"></span>${tseg('tx-emodel2',['Modal','String','Strings'],T.model)}</h3><div class="knobs" id="tx-f1"></div></div></div><p class="note">Elements has no filter after it: its resonator shapes the sound.</p>`;
   knobs('tx-f1',[K.geo,K.bright,K.damp,K.pos,K.space]);
   $('tx-amp').innerHTML=`<div class="wgrid one"><div class="wsec"><h3>Modal amp</h3><div class="knobs" id="tx-ak"></div></div></div>`;knobs('tx-ak',[K.contour,K.gate,K.level]);
   txWire(t);return}
@@ -1282,7 +1288,7 @@ function txWire(t){const T=TX[t];
  on('tx-model',v=>{T.d[T.voice].model=v;send({t:'drum',i:DI(t),v:T.voice,k:0,x:v});txRender();txScreens()});
  on('tx-style',v=>{T.style=v;seqSend(t);txRender();txScreens()});
  on('tx-pat',v=>{T.pat=v;trkSend(t,t===7?57:29,v);txRender();txScreens()});
- on('tx-emodel',v=>{T.model=v;trkSend(7,40,v);txRender();txScreens()});
+ on('tx-emodel',v=>{T.model=v;trkSend(7,40,v);txRender();txScreens()});on('tx-emodel2',v=>{T.model=v;trkSend(7,40,v);txRender();txScreens()});
  on('tx-demo',v=>{T.demo=v;T.name=v?'MALLETS':'DEMO BREAK';send({t:'s2demo',kind:v});txRender();txScreens()});
  on('tx-pmode',v=>{T.pmode=v;send({t:'s2',k:15,v});txRender()});
  on('tx-route',v=>{T.vcf.par=v;vcfSend(t,'par',v);txRender();scrFilter()});
