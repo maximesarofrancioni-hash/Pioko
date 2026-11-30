@@ -768,8 +768,9 @@ API float fl_trk_get(int t, int key)
 // (-1 none), [6] 1 while it sounds, [7] track 5's held notes, [8] track 5's chord, [9] the second sampler's
 // triggers, [10] its last slice, [11] the progression, [12] the modal voice's triggers, [13] its note (-1 none),
 // [14] 1 while it renders, [15] its exciter meter, [16] its resonator meter, [17..20] the second drum machine's
-// voice triggers, [21] the second bass's triggers, [22] its note, [23] 1 while it sounds
-static float trkInfo[24];
+// voice triggers, [21] the second bass's triggers, [22] its note, [23] 1 while it sounds, [24] 1 while the modal
+// voice's gate is held
+static float trkInfo[28];
 API float *fl_trk_info()
 {
     for (int v = 0; v < Drums::kVoices; ++v) trkInfo[v] = (float)drums.Triggers(v);
@@ -779,6 +780,7 @@ API float *fl_trk_info()
     trkInfo[12] = (float)modal.Triggers(); trkInfo[13] = (float)modal.CurrentNote(); trkInfo[14] = modal.Awake() ? 1.f : 0.f;
     trkInfo[15] = modal.Exciter(); trkInfo[16] = modal.Resonator();
     for (int v = 0; v < Drums::kVoices; ++v) trkInfo[17 + v] = (float)drums2.Triggers(v);
+    trkInfo[24] = modal.Gate() ? 1.f : 0.f;
     trkInfo[21] = (float)bass2.Triggers(); trkInfo[22] = (float)bass2.CurrentNote(); trkInfo[23] = bass2.Sounding() ? 1.f : 0.f;
     return trkInfo;
 }

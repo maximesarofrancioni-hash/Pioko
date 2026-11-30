@@ -69,6 +69,7 @@ static struct {
     /* MODAL (track 7, Elements): model, exciter bow / blow / strike, resonator geometry / brightness / damping /
      * position / space (0..100), its lane, the note sounding (-1 none), the exciter and resonator meters (0..100) */
     int el_model, el_exc[3], el_res[5], el_n, el_k, el_r, el_on, el_note, el_mexc, el_mres;
+    uint32_t el_hit; int el_was, el_hnote;        /* the screen's last hit (its animations run from it) */
     /* TRACK FX: the slot's two inserts (type, three controls 0..100), its level (0..150), pan (-100..100), sends */
     int tf_type[2], tf_p[2][3], tf_lvl, tf_pan, tf_snd[2];
     int sa_atk, sa_dec, sa_lvl, sa_fenv, sa_fdec;   /* the sampler track's AMP: attack, decay ms (0 hold), level %, filter env st, its decay ms */
@@ -573,10 +574,17 @@ static void scr_modal_draw(uint32_t now)
     const float geo = M.el_res[0] / 100.f, bright = M.el_res[1] / 100.f, damp = M.el_res[2] / 100.f, pos = M.el_res[3] / 100.f;
     const float lvl = (M.el_mres < 0 ? 0 : M.el_mres > 100 ? 100 : M.el_mres) / 100.f;
     const int x0 = 4, x1 = W - 5, top = GT - 6, base = GB - 13;
-    int px = x0 + (int)((0.08f + 0.84f * pos) * (float)(x1 - x0));           /* where the exciter plays */
+    /* a hit: the exciter starts, or a new note while it plays; t: seconds since */
+    const bool on = M.el_mexc > 8, cont = M.el_mexc > 2;   /* striking; bowing or blowing (quieter) */
+    if ((on && !M.el_was) || (on && M.el_note != M.el_hnote)) { M.el_hit = now; M.el_hnote = M.el_note; }
+    M.el_was = on;
+    const float t = (float)(uint32_t)(now - M.el_hit) * 0.001f;
+    const float punch = 1.f + 0.7f * __builtin_expf(-t * 14.f);            /* the attack overshoots */
+    const float sus = (M.el_exc[0] > 0 || M.el_exc[1] > 0) && cont ? 0.75f : 0.f;   /* bow, blow: they keep it going */
+    int cx, cy;                                     /* where the exciter touches the resonator */
     if (M.el_model == 0) {
-        px = x0 + 4;                                /* the modes: the exciter at the start of their line */
-        /* the partials */
+        /* the partials: each its own envelope after a hit (the higher, the faster it dies), held up while bowed or
+         * blown, shimmering a little while they sound */
         const float stiff = (geo - 0.3f) * 0.06f;
         float r[24], a[24], rmax = 1.f;
         int n = 0;
@@ -584,60 +592,105 @@ static void scr_modal_draw(uint32_t now)
             float rk = (float)k * (1.f + stiff * (float)(k - 1));
             if (rk <= 0.2f || rk > 26.f) break;
             float comb = __builtin_fabsf(__builtin_sinf(3.14159f * (float)k * (0.08f + 0.42f * pos)));
-            float tilt = __builtin_powf((float)k, -(1.7f - 1.5f * bright));
-            float keep = __builtin_expf(-(float)(k - 1) * damp * 0.12f);
-            r[n] = rk; a[n] = (0.25f + 0.75f * comb) * tilt * keep; if (rk > rmax) rmax = rk; n++;
+            float tilt = __builtin_powf((float)k, -(1.5f - 1.4f * bright));
+            r[n] = rk; a[n] = (0.2f + 0.8f * comb) * tilt; if (rk > rmax) rmax = rk; n++;
         }
         float amax = 1e-3f;
         for (int i = 0; i < n; i++) if (a[i] > amax) amax = a[i];
+        /* the body the exciter plays: a post at the left, struck at its top, bowed across, blown into */
+        cx = x0 + 9; cy = base - 14;
         gfx_line(x0, base + 1, x1, base + 1, T->line, false);
-        const int lx = x0 + 14, span = x1 - lx - 2;
+        gfx_rect(cx - 1, cy, 3, base - cy + 1, cont ? T->ink : T->dim);
+        const int lx = x0 + 24, span = x1 - lx - 2, hmax = base - top;
         for (int i = 0; i < n; i++) {
-            const float u = a[i] / amax;            /* 0..1, the strongest mode 1 */
+            const float u = a[i] / amax;
             int x = lx + (int)((r[i] - 1.f) / (rmax > 1.f ? rmax - 1.f : 1.f) * (float)span);
-            int ghost = 3 + (int)(__builtin_sqrtf(u) * 14.f), hh = (int)(u * __builtin_sqrtf(lvl) * (float)(base - top));
-            if (hh > base - top) hh = base - top;
-            gfx_rect(x, base - ghost, 1, ghost, T->line);
-            if (hh > 0) {
-                gfx_rect(x, base - hh, 1, hh, i == 0 ? T->accent : T->ink);
-                gfx_rect(x - 1, base - hh, 3, 1, T->accent);              /* a bright cap */
+            float env = __builtin_expf(-t * (0.35f + 3.5f * damp) * (0.5f + 0.18f * (float)i)) * punch;
+            float e = env > sus ? env : sus;
+            if (e < __builtin_sqrtf(lvl) * 0.6f) e = __builtin_sqrtf(lvl) * 0.6f;           /* what the meter hears */
+            float shim = 1.f + 0.12f * e * __builtin_sinf((float)now * 0.018f * (1.f + 0.41f * (float)i));
+            int hh = (int)(__builtin_sqrtf(u) * e * shim * (float)hmax);
+            if (hh > hmax) hh = hmax;
+            int ghost = 2 + (int)(__builtin_sqrtf(u) * 12.f);
+            gfx_dither(x, base - ghost, 1, ghost, T->line);
+            if (hh > 1) {
+                const int w = u > 0.5f ? 2 : 1;
+                gfx_rect(x, base - hh, w, hh, e > 0.9f ? T->accent : T->ink);
+                gfx_rect(x - 1, base - hh - 1, w + 2, 2, T->accent);           /* a bright cap */
             }
         }
     } else {
-        /* the strings: standing waves, the first few harmonics weighted by brightness and the strike point */
+        /* the strings: plucked into the shape of the strike (a triangle at the point), which melts into standing
+         * waves that ring with the hit's envelope, or keep moving while bowed or blown */
         const int ns = M.el_model == 2 ? 3 : 1;
+        const float ppos = 0.08f + 0.84f * pos;
+        cx = x0 + (int)(ppos * (float)(x1 - x0));
+        cy = ns == 1 ? (top + base) / 2 : top + 13;
         for (int s = 0; s < ns; s++) {
             const int yc = ns == 1 ? (top + base) / 2 : top + 13 + s * 10;
-            const float amp = __builtin_sqrtf(lvl) * (ns == 1 ? 15.f : 6.f), ph = (float)now * 0.006f * (1.f + 0.013f * (float)s);
+            float env = __builtin_expf(-t * (0.5f + 3.f * damp)) * punch;
+            if (env < sus) env = sus;
+            if (env < __builtin_sqrtf(lvl) * 0.6f) env = __builtin_sqrtf(lvl) * 0.6f;
+            const float amp = env * (ns == 1 ? 17.f : 6.5f), ph = (float)now * 0.007f * (1.f + 0.021f * (float)s);
+            const float pluck = __builtin_expf(-t * 9.f);                   /* the strike's shape, melting */
             int prev = yc;
             for (int x = x0; x <= x1; x++) {
                 float u = (float)(x - x0) / (float)(x1 - x0), y = 0.f;
-                for (int k = 1; k <= 5; k++) {
-                    float w = __builtin_fabsf(__builtin_sinf(3.14159f * (float)k * (0.08f + 0.84f * pos))) *
-                              __builtin_powf((float)k, -(1.8f - 1.2f * bright));
-                    y += w * __builtin_sinf(3.14159f * (float)k * u) * __builtin_cosf(ph * (float)k);
+                for (int k = 1; k <= 6; k++) {
+                    float w = __builtin_fabsf(__builtin_sinf(3.14159f * (float)k * ppos)) * __builtin_powf((float)k, -(1.7f - 1.2f * bright));
+                    y += w * __builtin_sinf(3.14159f * (float)k * u) * __builtin_cosf(ph * (float)k * (1.f + 0.1f * damp));
                 }
+                float tri = u < ppos ? u / ppos : (1.f - u) / (1.f - ppos);
+                y = y * (1.f - pluck) + tri * pluck;
                 int yy = yc + (int)(y * amp);
-                if (x > x0) gfx_line(x - 1, prev, x, yy, amp > 0.5f ? T->ink : T->dim, false);
+                if (x > x0) gfx_line(x - 1, prev, x, yy, env > 0.9f ? T->accent : env > 0.05f ? T->ink : T->dim, false);
                 prev = yy;
             }
             gfx_rect(x0 - 2, yc - 2, 2, 5, T->dim); gfx_rect(x1 + 1, yc - 2, 2, 5, T->dim);   /* the bridges */
         }
     }
-    /* the exciter, where it plays */
-    const bool on = M.el_mexc > 8;
-    if (M.el_exc[2] > 0) {                          /* strike: a mallet coming down on the point */
-        const int my = M.el_model == 0 ? base - 6 - (on ? 0 : 4) : (M.el_model == 2 ? top + 4 : (top + base) / 2 - 14) + (on ? 3 : 0);
-        gfx_rect(px - 2, my, 4, 4, on ? T->accent : T->dim);
-        gfx_line(px + 1, my, px + 7, my - 6, on ? T->accent : T->dim, false);
+    const uint16_t exc = on ? T->accent : T->dim;
+    if (M.el_exc[2] > 0) {
+        /* strike: a mallet on an arm, raised; it swings down at the hit, bounces off and settles back up */
+        const float L = 13.f, up = 1.05f;                    /* the arm, its rest angle (rad) above the strike */
+        float th = t < 0.035f ? 0.f : up * (1.f - __builtin_expf(-(t - 0.035f) * 9.f)) + 0.25f * __builtin_expf(-t * 5.f) * __builtin_sinf(t * 34.f);
+        if (!on && t > 1.f) th = up;
+        const float px = (float)cx + 9.f, py = (float)cy - 9.f;   /* the pivot: the arm reaches the point at 45 degrees */
+        const float ph = 0.785f - th;
+        const int hx = (int)(px - L * __builtin_cosf(ph)), hy = (int)(py + L * __builtin_sinf(ph));
+        gfx_line((int)px, (int)py, hx, hy, T->dim, false);
+        gfx_disc(hx, hy - 1, 0, 2, exc, false);
+        if (t < 0.12f && on)                                  /* the impact */
+            for (int k = -1; k <= 1; k++) gfx_line(cx + k * 3, cy - 3, cx + k * 6, cy - 6 - (k == 0 ? 2 : 0), T->accent, false);
     }
-    if (M.el_exc[0] > 0) {                          /* bow: a bar across */
-        int bx = px + (on ? (int)((now / 40) % 7) - 3 : 0);
-        const int by = M.el_model == 0 ? base - 2 : (top + base) / 2;
-        gfx_rect(bx - 6, by - 1, 13, 2, on ? T->accent : T->dim);
+    if (M.el_exc[0] > 0) {
+        /* bow: the stick and its hair across the point, drawn back and forth while it plays; rosin dust */
+        const int yb = M.el_model == 0 ? cy + 7 : cy;
+        const int stroke = cont ? (int)(9.f * __builtin_sinf((float)now * 0.0045f)) : 0, by = cont ? yb - 1 : yb - 6;
+        const int bx = cx + stroke;
+        const uint16_t exc = cont ? T->accent : T->dim;
+        gfx_line(bx - 16, by, bx + 16, by, exc, false);                  /* the hair */
+        gfx_line(bx - 16, by - 3, bx + 16, by - 2, T->dim, false);       /* the stick */
+        gfx_rect(bx + 14, by - 3, 3, 4, T->dim);                         /* the frog */
+        if (cont)
+            for (int k = 0; k < 3; k++) {
+                uint32_t h = (now / 50 + (uint32_t)k * 7u) * 2654435761u;
+                gfx_px(cx - 3 + (int)(h >> 29), by - 2 - (int)((h >> 26) & 3u), T->accent);
+            }
     }
-    if (M.el_exc[1] > 0)                            /* blow: a breath of dots */
-        for (int i = 0; i < 4; i++) gfx_px(px - 4 + i * 2, (M.el_model == 0 ? base - 9 : (top + base) / 2 - 8) + ((now / 90 + i) & 1) * 2, on ? T->accent : T->dim);
+    if (M.el_exc[1] > 0) {
+        /* blow: a stream of breath flowing into the point, wavering; as long and as quick as the blow */
+        const int yb = M.el_model == 0 ? cy + 3 : cy - 1;
+        const int sx = M.el_model == 0 ? 0 : (cx - 30 < 0 ? 0 : cx - 30), sy = yb - (M.el_model == 0 ? 0 : 6);
+        const int np = 5 + M.el_exc[1] / 12;
+        for (int k = 0; k < np; k++) {
+            float f = __builtin_fmodf((float)now * (cont ? 0.0016f : 0.0004f) + (float)k / (float)np, 1.f);
+            float wob = __builtin_sinf(f * 11.f + (float)k * 1.7f) * (1.f + 2.f * f);
+            int x = sx + (int)((float)(cx - 2 - sx) * f), y = sy + (int)((float)(yb - sy) * f + wob);
+            const bool big = cont && f > 0.4f;
+            gfx_rect(x, y, big ? 2 : 1, big ? 2 : 1, cont ? (f > 0.6f ? T->accent : T->ink) : T->dim);
+        }
+    }
     if (M.el_note >= 0) {
         char b[8];
         snprintf(b, sizeof b, "%s%d", NN[M.el_note % 12], M.el_note / 12 - 1);

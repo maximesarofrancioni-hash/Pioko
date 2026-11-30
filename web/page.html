@@ -443,7 +443,7 @@ class FL extends AudioWorkletProcessor{
   if(this.n%8===4){const e=this.e;
    e.fl_smp_sel(1);const si=Array.from(new Float32Array(e.memory.buffer,e.fl_smp_info(),28));
    let ov=null;if(this.s2ov||si[9]){this.s2ov=0;ov=Array.from(new Uint8Array(e.memory.buffer,e.fl_smp_overview(146),146))}e.fl_smp_sel(0);
-   this.port.postMessage({t:'tinfo',a:Array.from(new Float32Array(e.memory.buffer,e.fl_trk_info(),24)),s2:si,ov})}
+   this.port.postMessage({t:'tinfo',a:Array.from(new Float32Array(e.memory.buffer,e.fl_trk_info(),25)),s2:si,ov})}
   if(++this.n%8===0){
    this.port.postMessage({t:'mods',a:Array.from(new Float32Array(this.e.memory.buffer,this.e.fl_mod_info(),30))});
    {const si=Array.from(new Float32Array(this.e.memory.buffer,this.e.fl_smp_info(),28));this.port.postMessage({t:'smp',a:si});if(si[9])this.sov()}
@@ -1363,7 +1363,7 @@ function txLive(a,s2,ov){txInfo=a;const T4=TX[4];
  for(let v=0;v<4;v++)if(a[v]!==txLast[v]){txLast[v]=a[v];e.scr_drum_hit(v,now())}
  if(stepNow!==txStep){txStep=stepNow;const hit=a[4]!==txLast[4];txLast[4]=a[4];if(stepNow>=0)e.scr_bass_step(stepNow,hit?a[5]:-1)}
  e.scr_bass_cur(a[6]>.5?a[5]:-1);
- if(a.length>16&&track===7){const T7=TX[7];T7.note=a[14]>.5?a[13]:-1;e.scr_modal_live(T7.note,Math.round(Math.min(1,a[15])*100),Math.round(Math.min(1,.6*Math.sqrt(a[16]))*100))}
+ if(a.length>16&&track===7){const T7=TX[7];T7.note=a[14]>.5?a[13]:-1;e.scr_modal_live(T7.note,Math.max(a[24]>.5?4:0,Math.round(Math.min(1,a[15])*100)),Math.round(Math.min(1,.6*Math.sqrt(a[16]))*100))}
  if(track===5&&scrN===8)sc.set(SS.w_held,a[7]);
  if(track===4)txSmp2()}
 // ---- a scene's snapshot -> the page's state
@@ -1412,6 +1412,7 @@ function applySnap(S,sceneI){
 const SCENES=['Lofi hip hop','Boom bap','Deep house','Dub techno','Ambient','Trip hop','Acid','Modal'];
 let pendingScene=-1;
 window.pyokoState=()=>({TX,ss,bst:bst.on,vst:vst.on,wl,scrN,track});   // for tests
+window.pyokoSend=m=>send(m);   // for tests: an engine message
 $('scenes').innerHTML=SCENES.map((n,i)=>`<button data-v="${i}">${n}</button>`).join('');
 $('scenes').addEventListener('click',async e=>{const b=e.target.closest('button');if(!b)return;const i=+b.dataset.v;segOn('scenes',i);
  if(!started){pendingScene=i;$('play').click();return}send({t:'scene',i})});

@@ -516,7 +516,8 @@ void Live (const TUiState &S, unsigned now)
 	if (nScreen == ScreenModal)
 	{
 		const float exc = ti[15] < 1.f ? ti[15] : 1.f, res = 0.6f * sqrtf (ti[16] > 0.f ? ti[16] : 0.f);
-		scr_modal_live (ti[14] > 0.5f ? (int) ti[13] : -1, Round (exc * 100.f), Round ((res < 1.f ? res : 1.f) * 100.f));
+		const int e = Round (exc * 100.f), held = ti[24] > 0.5f ? 4 : 0;	// a held gate: the bow, the breath play
+		scr_modal_live (ti[14] > 0.5f ? (int) ti[13] : -1, e > held ? e : held, Round ((res < 1.f ? res : 1.f) * 100.f));
 	}
 	if (nScreen == ScreenVinyl)
 	{
