@@ -96,6 +96,7 @@ canvas#scr{display:block;margin:0 auto;width:100%;aspect-ratio:150/112;image-ren
 .vrow .legend{margin-right:2px}
 .seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
 .seg button{border:0;border-radius:0}.seg button.on{background:var(--ink);color:var(--plate)}
+.seg button:disabled{opacity:.35;cursor:default}
 .grm{flex:1 1 220px;display:flex;align-items:center;gap:10px}
 .grm .bar{flex:1;height:12px;border-radius:6px;background:var(--line);overflow:hidden;display:flex;justify-content:flex-end}
 .grm .bar i{display:block;height:100%;background:var(--led);width:0%}
@@ -139,6 +140,7 @@ section.drag{outline:3px dashed var(--led);outline-offset:4px}.wpat i.cur{outlin
 @media(max-width:760px){.disp{grid-template-columns:1fr}.dctl .src:not(.hint){display:none}.dctl .hint{margin:0}}
 @media(max-width:600px){.now{text-align:left;flex:none}header{flex-direction:column;align-items:stretch}#play{justify-content:center}}
 header .sp{flex:1}
+header .row-break{flex-basis:100%;height:0}
 dialog#settings{width:min(440px,calc(100vw - 32px));border:1px solid var(--line);border-radius:12px;background:var(--plate);color:var(--ink);padding:18px 20px 16px;box-shadow:0 20px 60px rgba(0,0,0,.35)}
 dialog#settings::backdrop{background:rgba(0,0,0,.45)}
 dialog#settings h2{margin:0 0 6px;font:700 24px/1.1 "Barlow Condensed",sans-serif}
@@ -154,12 +156,15 @@ dialog#settings h3{margin:14px 0 4px;font:700 15px/1 "Barlow Condensed",sans-ser
 <body>
 <div class="plate">
  <header>
-  <h1>Pyoko <span lang="ja">ぴょこ</span><small>sst-filters · osc440 · sampler · Marbles · Tides · Beads · SP-303 Vinyl Sim</small></h1>
+  <h1>Pyoko <span lang="ja">ぴょこ</span><small>sst-filters · osc440 · sampler · Plaits · Elements · Marbles · Tides · Beads · Rings · SP-303 Vinyl Sim</small></h1>
   <button id="play" aria-pressed="false"><i></i><span>Play</span></button>
   <div class="stepw"><span class="legend">Tempo</span><div class="step"><button data-tempo="-1" aria-label="Tempo down">−</button><span id="tempo">120 BPM</span><button data-tempo="1" aria-label="Tempo up">+</button></div></div>
   <div class="stepw"><span class="legend">Swing</span><div class="step"><button data-swing="-2" aria-label="Swing down">−</button><span id="swing">50%</span><button data-swing="2" aria-label="Swing up">+</button></div></div>
-  <div class="stepw"><span class="legend">Track</span><span class="seg" id="track"></span><select id="mach" aria-label="The track's machine"><option value="1">Osc440</option><option value="2">Sampler</option><option value="3">Drums</option><option value="4">Bass</option><option value="5">Modal</option><option value="6">Beads</option></select><span class="legend" id="machmsg"></span></div>
+  <div class="row-break" aria-hidden="true"></div>
+  <div class="stepw"><span class="legend">Track</span><span class="seg" id="track"></span></div>
   <span class="sp"></span><button id="setb" aria-haspopup="dialog">Settings</button>
+  <div class="row-break" aria-hidden="true"></div>
+  <div class="stepw"><span class="legend">Machine</span><span class="seg" id="mach"><button data-v="1">Osc</button><button data-v="2">Sampler</button><button data-v="3">Drums</button><button data-v="4">Bass</button><button data-v="5">Modal</button><button data-v="6">Beads</button></span></div>
  </header>
  <dialog id="settings" aria-labelledby="set-h">
   <h2 id="set-h">Settings</h2>
@@ -331,15 +336,14 @@ dialog#settings h3{margin:14px 0 4px;font:700 15px/1 "Barlow Condensed",sans-ser
  <section class="sec" id="s-fx" hidden>
   <div class="wgrid one">
    <div class="wsec" id="tfx"></div>
-   <div class="wsec"><h3>Sends<span class="sp"></span><button id="dping" aria-pressed="true">Ping-pong</button></h3>
-    <div class="vrow"><span class="legend">A · Reverb (Rings)</span></div><div class="knobs" id="sendA"></div>
-    <div class="vrow"><span class="legend">B · Delay</span></div><div class="knobs" id="sendB"></div></div>
-   <div class="wsec"><h3>1 · Beads<span class="sp"></span><button id="bon" aria-pressed="true">Beads on</button><button id="bfreeze" aria-pressed="false">Freeze</button></h3>
+   <div class="wsec"><h3>2 · Send A · Reverb</h3><div class="knobs" id="sendA"></div></div>
+   <div class="wsec"><h3>3 · Send B · Delay<span class="sp"></span><button id="dping" aria-pressed="true">Ping-pong</button></h3><div class="knobs" id="sendB"></div></div>
+   <div class="wsec"><h3>4 · Beads<span class="sp"></span><button id="bon" aria-pressed="true">Beads on</button><button id="bfreeze" aria-pressed="false">Freeze</button></h3>
    <div class="vrow"><span class="legend">Quality</span><span class="seg" id="bqual"><button data-v="0">Dirty tape</button><button data-v="1">Clean tape</button><button data-v="2">Vintage</button><button data-v="3" class="on">Digital</button></span>
     <span class="legend">Seed</span><span class="seg" id="bseed"><button data-v="0" class="on">Density</button><button data-v="1">Wave notes</button><button data-v="2">16ths</button><button data-v="3">Lane</button></span></div>
    <div class="vrow"><span class="legend">Input</span><select id="bsrc" aria-label="Beads input"><option value="0">The mix (in place)</option><option value="1">Track 1</option><option value="2">Track 2</option><option value="3">Track 3</option><option value="4">Track 4</option><option value="5">Track 5</option><option value="6">Track 6</option><option value="7">Track 7</option><option value="8">Track 8</option><option value="9">External (line in / mic)</option></select><span class="legend" id="bsrcmsg"></span></div>
    <div class="knobs" id="mk-beads"></div></div>
-   <div class="wsec"><h3>2 · Vinyl Sim<span class="sp"></span><button id="von" aria-pressed="true">Vinyl Sim on</button></h3>
+   <div class="wsec"><h3>5 · Vinyl Sim · master<span class="sp"></span><button id="von" aria-pressed="true">Vinyl Sim on</button></h3>
   <div class="vrow">
    <span class="legend">Compressor</span>
    <span class="seg" id="vmode"><button data-m="firmware" class="on">Firmware</button><button data-m="recon">Reconstructed</button></span>
@@ -348,7 +352,7 @@ dialog#settings h3{margin:14px 0 4px;font:700 15px/1 "Barlow Condensed",sans-ser
   <div class="knobs" id="vknobs"></div>
    </div>
   </div>
-  <p class="note">The effects, in order on the mix of all six tracks: Mutable Instruments Beads, then the SP-303's Vinyl Sim (decoded from its firmware, run in an emulation of its effects DSP at 44.1 kHz; the Reconstructed compressor is a fitted model). Each one can be switched off.</p>
+  <p class="note">In signal order: the track's two inserts, its level and pan, then its sends to the reverb (Mutable Instruments Rings') and the tempo-synced delay; Beads, a track of its own, on the mix, a track or the external input; then the master through the SP-303's Vinyl Sim (decoded from its firmware, run in an emulation of its effects DSP at 44.1 kHz; the Reconstructed compressor is a fitted model). Each one can be switched off.</p>
  </section>
  <div class="bottom">
   <p class="foot"><span id="msg"></span> The page keys pick the screen.
@@ -1090,14 +1094,17 @@ const KIND=[0,1,2,3,2,1,4,5,6,3,4],MACH=['—','Osc','Sampler','Drums','Bass','M
 const SLOT=[null,...Array.from({length:8},(_,i)=>({inst:i+1,kind:KIND[i+1],level:1,pan:0,send:[0,0],ins:[{type:0,p:[.5,.5,1]},{type:0,p:[.5,.5,1]}]}))];
 let curSlot=1;
 function slotLabels(){$('track').innerHTML=SLOT.slice(1).map((S,i)=>`<button data-v="${i+1}"${i+1===curSlot?' class="on"':''}>${i+1} ${MACH[S.kind]}${S.inst===9||S.inst===10||S.inst===4||S.inst===5?' 2':''}</button>`).join('')}
-function selSlot(s){curSlot=s;$('mach').value=SLOT[s].kind;$('machmsg').textContent='';setTrack(SLOT[s].inst);if(typeof tfxRender==='function')tfxRender()}
+// the machine row: the track's lit; a machine with no free instance (both in other tracks) greyed out
+function machRow(){const S=SLOT[curSlot];$('mach').querySelectorAll('button').forEach(b=>{const k=+b.dataset.v,n=[1,2,3,4,5,6,7,8,9,10].filter(i=>KIND[i]===k).length,
+  used=SLOT.filter((x,i)=>x&&i!==curSlot&&x.kind===k).length;b.classList.toggle('on',k===S.kind);b.disabled=k!==S.kind&&used>=n;
+  b.title=b.disabled?'In use: tracks '+SLOT.map((x,i)=>x&&x.kind===k?i:0).filter(Boolean).join(' and '):''})}
+function selSlot(s){curSlot=s;machRow();setTrack(SLOT[s].inst);if(typeof tfxRender==='function')tfxRender()}
 function applySlots(A){A.forEach((a,i)=>{const S=SLOT[i+1];S.kind=a[0];S.inst=a[1];S.level=a[2];S.pan=a[3];S.send=[a[4],a[5]];
-  S.ins[0].type=a[6];S.ins[0].p=[a[7],a[8],a[9]];S.ins[1].type=a[10];S.ins[1].p=[a[11],a[12],a[13]]});slotLabels()}
-$('mach').addEventListener('change',()=>send({t:'slot',s:curSlot,k:0,v:+$('mach').value}));
+  S.ins[0].type=a[6];S.ins[0].p=[a[7],a[8],a[9]];S.ins[1].type=a[10];S.ins[1].p=[a[11],a[12],a[13]]});slotLabels();machRow()}
+$('mach').addEventListener('click',e=>{const b=e.target.closest('button');if(b&&!b.disabled&&+b.dataset.v!==SLOT[curSlot].kind)send({t:'slot',s:curSlot,k:0,v:+b.dataset.v})});
 // a machine change came back: the slot's new instance (switched on), or why not
 function slotsBack(A,s,want){applySlots(A);const S=SLOT[s];
- if(S.kind!==want){$('mach').value=S.kind;const who=SLOT.map((x,i)=>x&&x.kind===want?i:0).filter(Boolean);
-  $('machmsg').textContent=`No free ${MACH[want]}: ${who.length?'tracks '+who.join(' and '):'none'} have them`;return}
+ if(S.kind!==want){machRow();return}
  const t=S.inst,T=TX[t];if(T&&!T.on){T.on=1;onSend(t)}else if(t===1&&!wl.on)$('wmute').click();else if(t===2&&!ss.on)$('son').click();
  if(s===curSlot)selSlot(s)}
 slotLabels();
@@ -1116,16 +1123,21 @@ function tfxKnobs(){const S=SLOT[curSlot],K={};
  return K}
 let TFK=null;
 function tfxRender(){const S=SLOT[curSlot];TFK=tfxKnobs();const K=TFK;
- $('tfx').innerHTML=`<h3>Track ${curSlot} · ${MACH[S.kind]} FX</h3>`+S.ins.map((I,j)=>`<div class="vrow"><span class="legend">Insert ${j+1}</span><select id="tfi${j}" aria-label="Insert ${j+1}">${INS.map((x,i)=>`<option value="${i}"${i===I.type?' selected':''}>${x.n}</option>`).join('')}</select></div><div class="knobs" id="tfk${j}"></div>`).join('')
-  +`<div class="vrow"><span class="legend">Mixer</span></div><div class="knobs" id="tfm"></div>`;
+ $('tfx').innerHTML=`<h3>1 · Track ${curSlot} · ${MACH[S.kind]}</h3>`+S.ins.map((I,j)=>`<div class="vrow"><span class="legend">Insert ${j+1}</span><span class="seg" id="tfi${j}">${INS.map((x,i)=>`<button data-v="${i}"${i===I.type?' class="on"':''}>${x.n}</button>`).join('')}</span></div>${I.type?`<div class="knobs" id="tfk${j}"></div>`:''}`).join('')
+  +`<div class="vrow"><span class="legend">Level, pan, sends</span></div><div class="knobs" id="tfm"></div>`;
  const kn=(h,l)=>l.forEach(k=>encoder($(h),k,k=>k.set(k.v)));
  [0,1].forEach(j=>{if(S.ins[j].type)kn('tfk'+j,[0,1,2].map(i=>K['i'+j+i]));
-  $('tfi'+j).addEventListener('change',()=>{const t=+$('tfi'+j).value,I=SLOT[curSlot].ins[j];I.type=t;slotSend(10+10*j,t);
+  $('tfi'+j).addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const t=+b.dataset.v,I=SLOT[curSlot].ins[j];if(t===I.type)return;I.type=t;slotSend(10+10*j,t);
    I.p=[[.5,.5,1],[.3,.7,1],[.4,.2,1],[.6,.2,0],[.3,.5,.5],[.4,.4,1]][t].slice();tfxRender();if(curSec==='fx')buildPanel('fx')})});
  kn('tfm',[K.lvl,K.pan,K.sa,K.sb]);tfxScreen()}
-function tfxFooter(){if(!TFK)tfxRender();const K=TFK,S=SLOT[curSlot],L=(j,i)=>S.ins[j].type?INS[S.ins[j].type].p[i].slice(0,3).toUpperCase():'---';
- const I=(j,i)=>S.ins[j].type?[K['i'+j+i],(j+1)+L(j,i).slice(0,2)]:null;
- return [I(0,0),I(0,1),I(0,2),[K.sa,'REV'],I(1,0),I(1,1),I(1,2),[K.sb,'DLY']]}
+// the FX page's encoders: line 1 insert 1 (its type, then its controls), line 2 insert 2
+const INSS=['OFF','DRV','CRS','FLT','CHO','CMP'];
+function tfxFooter(){if(!TFK)tfxRender();const K=TFK,S=SLOT[curSlot],L=(j,i)=>INS[S.ins[j].type].p[i].slice(0,3).toUpperCase();
+ const typ=j=>[VP('Insert '+(j+1),0,5,()=>SLOT[curSlot].ins[j].type,v=>{const b=$('tfi'+j)&&$('tfi'+j).querySelector(`button[data-v="${v}"]`);b&&b.click()},v=>INS[v].n),'TY'+(j+1)];
+ // an insert that is off lends its three places to level, pan and the sends, in that order
+ const mix=[[K.lvl,'LVL'],[K.pan,'PAN'],[K.sa,'REV'],[K.sb,'DLY']];let m=0;
+ const I=(j,i)=>S.ins[j].type?[K['i'+j+i],L(j,i)]:mix[m++]||null;
+ return [typ(0),I(0,0),I(0,1),I(0,2),typ(1),I(1,0),I(1,1),I(1,2)]}
 function tfxScreen(){if(!sc)return;const S=SLOT[curSlot],e=sc.e,P=v=>Math.round(v*100);
  S.ins.forEach((I,j)=>e.scr_tfx_ins(j,I.type,P(I.p[0]),P(I.p[1]),P(I.p[2])));e.scr_tfx_mix(P(S.level),P(S.pan),P(S.send[0]),P(S.send[1]));
  if(scrN===19)mscreen('TRACK '+curSlot+' FX',MACH[S.kind].toUpperCase()+' > '+S.ins.map(I=>INS[I.type].n.toUpperCase()).join(' > '),
