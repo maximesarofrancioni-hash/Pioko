@@ -96,7 +96,7 @@ int main(int argc, char **argv)
     const struct { int screen, track; const char *name; } shots[] = {
         {ScreenTrack, 1, "1-t2-sampler"}, {ScreenTrack, 2, "2-t3-drums"}, {ScreenTrack, 3, "3-t4-sampler2"},
         {ScreenTrack, 4, "4-t5-osc2"}, {ScreenTrack, 5, "5-t6-bass"}, {ScreenFilter, 5, "6-filter-bass"},
-        {ScreenFx, 0, "7-fx"}, {ScreenVinyl, 0, "8-vinyl"}, {ScreenTrack, 6, "9-t7-modal"}, {ScreenFilter, 6, "10-filter-modal"}};
+        {ScreenFx, 0, "7-fx"}, {ScreenVinyl, 0, "8-vinyl"}, {ScreenTrack, 6, "9-t7-modal"}, {ScreenFilter, 6, "10-filter-modal"}, {ScreenTrack, 7, "11-t8-beads"}};
     for (auto &s : shots)
     {
         S.nTrack = s.track;

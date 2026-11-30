@@ -49,6 +49,12 @@ int main(int argc, char **argv)
         }
         if (getenv("MODALBOW")) { fl_trk_set(7, 42, 0.7f); fl_trk_set(7, 47, 0.2f); fl_trk_set(7, 41, 0.8f); fl_trk_set(7, 55, 3.f); }
     }
+    if (getenv("BEADS"))      // Beads (track 8) on: BEADS=input (0 mix, 1-7 a track, 8 external: a test tone), its lane seeding
+    {
+        fl_mod_set(3, 0, 1.f); fl_mod_set(3, 12, (float)atoi(getenv("BEADS"))); fl_mod_set(3, 11, 3.f);
+        fl_mod_set(3, 14, 16.f); fl_mod_set(3, 15, 5.f); fl_mod_set(3, 7, 0.7f); fl_mod_set(3, 8, 0.5f);
+        fl_mod_set(3, 2, 0.4f); fl_mod_set(3, 1, 0.6f);
+    }
     if (getenv("OSC2OFF")) { fl_wave_sel(1); fl_wave_cfg(4, 1.f); fl_wave_sel(0); }
     if (getenv("BASSOPEN")) { fl_trk_set(6, 12, 135.f); fl_trk_set(6, 14, 0.f); fl_trk_set(6, 18, 0.f); }
     const long frames = (long)(secs * sr);
@@ -57,8 +63,16 @@ int main(int argc, char **argv)
     double peak = 0, sum = 0;
     long nonFinite = 0;
     auto t0 = std::chrono::steady_clock::now();
+    const bool ext = getenv("BEADS") && atoi(getenv("BEADS")) == 8;
     for (long n = 0; n < frames; n += FL_BLOCK)
     {
+        if (ext)        // the external input: a plucked 220 Hz saw every half second
+            for (int i = 0; i < FL_BLOCK; ++i)
+            {
+                long k = n + i, t = k % (long)(sr / 2);
+                float s = (float)(2.0 * fmod(k * 220.0 / sr, 1.0) - 1.0) * 0.3f * expf(-t / (0.08f * sr));
+                fl_in_left()[i] = fl_in_right()[i] = s;
+            }
         fl_render();
         const float *l = fl_left(), *r = fl_right();
         for (int i = 0; i < FL_BLOCK; ++i)

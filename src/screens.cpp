@@ -150,8 +150,8 @@ void Family (char *out, const char *name)
 
 const char *const kSeqShort[3] = { "EUC", "MRB", "SHF" };
 
-int TrackScreen (int t) { static const int k[7] = { ScreenSeq, ScreenSampler, ScreenDrums, ScreenSampler, ScreenSeq, ScreenBass, ScreenModal }; return k[t % 7]; }
-bool IsTrackScreen (int n) { return n == ScreenSeq || n == ScreenSampler || n == ScreenDrums || n == ScreenBass || n == ScreenModal || n == ScreenFilter; }
+int TrackScreen (int t) { static const int k[8] = { ScreenSeq, ScreenSampler, ScreenDrums, ScreenSampler, ScreenSeq, ScreenBass, ScreenModal, ScreenBeads }; return k[t % 8]; }
+bool IsTrackScreen (int n) { return n == ScreenSeq || n == ScreenSampler || n == ScreenDrums || n == ScreenBass || n == ScreenModal || n == ScreenBeads || n == ScreenFilter; }
 int Lane (int t) { return t == 4 ? 1 : 0; }			// osc440 tracks 1 and 5
 int Smp (int t) { return t == 3 ? 1 : 0; }			// samplers 2 and 4
 int VcfTrack (int t) { return t + 1; }				// fl_trk_set's numbering: 2, 3, 4, 6
@@ -183,6 +183,7 @@ TVcf Vcf (int t)
 }
 int SeqOf (int t)
 {
+	if (t == 7) return (int) fl_mod_get (3, 11);		// Beads: its seeds
 	if (t == 0 || t == 4)
 	{
 		fl_wave_sel (Lane (t)); int m = (int) fl_wave_cfg_get (0); fl_wave_sel (0);
@@ -344,6 +345,34 @@ void ModalScreen (unsigned now)
 	Foot (1, "PAT", kPatS[pat]); FootInt (2, "OCT", oct, true); FootInt (3, "GEO", P (50));
 }
 
+// Beads' screen: its controls; the levels come every frame (Live)
+void BeadsState (void)
+{
+	auto P = [] (int k) { return Round (fl_mod_get (3, k) * 100.f); };
+	const float *mi = fl_mod_info ();
+	auto lv = [] (float x) { int v = Round ((20.f * log10f (x + 1e-6f) + 48.f) / 48.f * 100.f); return v < 0 ? 0 : v > 100 ? 100 : v; };
+	const bool on = fl_get (20) > 0.5f;
+	scr_beads_state (P (1), P (2), P (5), Round ((fl_mod_get (3, 4) + 24.f) / 48.f * 100.f), fl_mod_get (3, 9) > 0.5f ? 1 : 0,
+			 lv (mi[28]), on ? lv (mi[29]) : 0);
+}
+
+// track 8, Beads (also its FILTER)
+void BeadsScreen (unsigned now)
+{
+	static const char *const kSrc[9] = { "MIX", "T1 OSC", "T2 SMP", "T3 DRUMS", "T4 SMP2", "T5 OSC2", "T6 BASS", "T7 MODAL", "EXTERNAL" };
+	static const char *const kSeed[4] = { "DENSITY", "NOTES", "16THS", "LANE" }, *const kSeedS[4] = { "DNS", "NOT", "16TH", "LANE" };
+	const bool on = fl_get (20) > 0.5f, frz = fl_mod_get (3, 9) > 0.5f;
+	const int src = (int) fl_mod_get (3, 12) % 9, seed = (int) fl_mod_get (3, 11) & 3;
+	char sub[48], *p = sub;
+	p = Cat (p, on ? "" : "OFF  "); p = Cat (p, "IN "); p = Cat (p, kSrc[src]); p = Cat (p, frz ? "  FROZEN  " : "  ");
+	p = Cat (p, kSeed[seed]);
+	MText (0, "BEADS"); MText (1, sub);
+	BeadsState ();
+	Lane4 (0, (int) fl_mod_get (3, 15), (int) fl_mod_get (3, 14), (int) fl_mod_get (3, 16), now);
+	Foot (0, "SED", kSeedS[seed]); Foot (1, "IN", kSrc[src]); FootInt (2, "WET", Round (fl_mod_get (3, 7) * 100.f));
+	FootInt (3, "LVL", Round (fl_mod_get (3, 13) * 100.f));
+}
+
 void FxScreens (unsigned now)
 {
 	const bool beads = fl_get (20) > 0.5f, vin = fl_get (30) > 0.5f, recon = fl_get (36) > 0.5f;
@@ -355,7 +384,7 @@ void FxScreens (unsigned now)
 	scr_set (S_V_NOISE, noise, now);
 	scr_set (S_V_WOW, wow, now);
 	scr_set (S_V_IN, Round (fl_get (34) * 10.f), now);
-	scr_beads_state (50, 50, 50, 50, 0, 0, 0);
+	BeadsState ();
 	FootInt (0, "CMP", comp); FootInt (1, "NOI", noise); FootInt (2, "WOW", wow);
 	FootInt (3, "IN", Round (fl_get (34)), true);
 	Foot (4, "BDS", beads ? "ON" : "OFF"); Foot (5, "VNL", vin ? "ON" : "OFF");
@@ -379,6 +408,7 @@ void Show (int n, unsigned now)
 {
 	if (n == ScreenTrack) n = TrackScreen (nTrackShown);
 	if (n == ScreenFilter && nTrackShown == 6) n = ScreenModal;	// the modal voice has no VCF
+	if (n == ScreenFilter && nTrackShown == 7) n = ScreenBeads;	// nor has Beads
 	nScreen = n;
 	scr_set (S_SCREEN, n, now);
 }
@@ -386,8 +416,8 @@ void Show (int n, unsigned now)
 void Next (int nDir, unsigned now)
 {
 	// the track's screen, FILTER, FX, VINYL
-	// (the modal voice: its screen, FX, VINYL - it has no FILTER)
-	const bool modal = nTrackShown == 6;
+	// (the modal voice and Beads: their screen, FX, VINYL - they have no FILTER)
+	const bool modal = nTrackShown == 6 || nTrackShown == 7;
 	const int kOrder[4] = { TrackScreen (nTrackShown), modal ? ScreenFx : ScreenFilter, modal ? ScreenVinyl : ScreenFx, ScreenVinyl };
 	const int n = modal ? 3 : 4;
 	int i = 0;
@@ -415,6 +445,7 @@ void Settings (const TUiState &S, unsigned now)
 	case ScreenDrums: DrumScreen (S, now); break;
 	case ScreenBass: BassScreen (now); break;
 	case ScreenModal: ModalScreen (now); break;
+	case ScreenBeads: BeadsScreen (now); break;
 	default: FxScreens (now); break;
 	}
 }
@@ -440,6 +471,7 @@ void Live (const TUiState &S, unsigned now)
 		scr_bass_step (step, hit ? (int) ti[5] : -1);
 	}
 	scr_bass_cur (ti[6] > 0.5f ? (int) ti[5] : -1);
+	if (nScreen == ScreenBeads || nScreen == ScreenFx) BeadsState ();	// its levels
 	if (nScreen == ScreenModal)
 	{
 		const float exc = ti[15] < 1.f ? ti[15] : 1.f, res = 0.6f * sqrtf (ti[16] > 0.f ? ti[16] : 0.f);

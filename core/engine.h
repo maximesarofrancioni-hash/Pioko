@@ -16,6 +16,8 @@ void fl_init(float sr);
 void fl_render();
 float *fl_left();
 float *fl_right();
+float *fl_in_left();
+float *fl_in_right();
 int fl_block();
 int fl_num_filters();
 const char *fl_filter_name(int i);

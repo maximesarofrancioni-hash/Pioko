@@ -23,7 +23,9 @@ static int ClampI (int x, int lo, int hi) { return x < lo ? lo : (x > hi ? hi : 
 
 static const char *const kSeqName[] = {"Euclid", "Marbles", "shift"};
 static const char *const kStyleName[] = {"chords", "arp", "bass"};
-static const char *const kTrackName[] = {"osc440", "sampler", "drums", "sampler 2", "osc440 2", "bass", "modal"};
+static const char *const kTrackName[] = {"osc440", "sampler", "drums", "sampler 2", "osc440 2", "bass", "modal", "beads"};
+static const char *const kBeadsSrc[] = {"the mix", "track 1", "track 2", "track 3", "track 4", "track 5", "track 6", "track 7", "external"};
+static const char *const kBeadsSeed[] = {"density", "osc notes", "16ths", "its lane"};
 static const char *const kVoiceName[] = {"kick", "snare", "closed hat", "open hat"};
 static const char *const kPatternName[] = {"root", "octaves", "root-fifth", "arp"};
 static const char *const kModalPattern[] = {"root", "up", "up-down", "random"};
@@ -246,6 +248,8 @@ static int VcfTrack (int t) { return t + 1; }
 
 int CKernel::SeqOf (int t)
 {
+	if (t == 7) return (int) fl_mod_get (3, 11);	// Beads: its seeds
+
 	if (IsOsc (t))
 	{
 		fl_wave_sel (Lane (t)); int m = (int) fl_wave_cfg_get (0); fl_wave_sel (0);
@@ -256,6 +260,7 @@ int CKernel::SeqOf (int t)
 
 void CKernel::SetSeq (int t, int nSeq)
 {
+	if (t == 7) { fl_mod_set (3, 11, (float) nSeq); return; }
 	if (IsOsc (t))
 	{
 		fl_wave_sel (Lane (t));
@@ -267,6 +272,11 @@ void CKernel::SetSeq (int t, int nSeq)
 
 void CKernel::Pattern (int t, int &nSteps, int &nHits, int &nRot)
 {
+	if (t == 7)
+	{
+		nSteps = (int) fl_mod_get (3, 14); nHits = (int) fl_mod_get (3, 15); nRot = (int) fl_mod_get (3, 16);
+		return;
+	}
 	if (IsOsc (t))
 	{
 		fl_wave_sel (Lane (t));
@@ -296,6 +306,7 @@ void CKernel::Pattern (int t, int &nSteps, int &nHits, int &nRot)
 
 void CKernel::SetPattern (int t, int nSteps, int nHits, int nRot)
 {
+	if (t == 7) { fl_mod_set (3, 14, (float) nSteps); fl_mod_set (3, 15, (float) nHits); fl_mod_set (3, 16, (float) nRot); return; }
 	if (IsOsc (t)) { fl_wave_sel (Lane (t)); fl_wave_euclid (nSteps, nHits, nRot); fl_wave_sel (0); }
 	else if (t == 1 || t == 3)
 	{
@@ -328,12 +339,14 @@ void CKernel::SetVcf (int t, int k, float v)
 
 bool CKernel::TrackOn (int t)
 {
+	if (t == 7) return fl_get (20) > 0.5f;
 	if (IsOsc (t)) { fl_wave_sel (Lane (t)); bool on = fl_wave_cfg_get (4) < 0.5f; fl_wave_sel (0); return on; }
 	return fl_trk_get (VcfTrack (t), 0) > 0.5f;
 }
 
 void CKernel::SetTrackOn (int t, bool bOn)
 {
+	if (t == 7) { fl_mod_set (3, 0, bOn ? 1.f : 0.f); return; }
 	if (IsOsc (t)) { fl_wave_sel (Lane (t)); fl_wave_cfg (4, bOn ? 0.f : 1.f); fl_wave_sel (0); }
 	else fl_trk_set (VcfTrack (t), 0, bOn ? 1.f : 0.f);
 }
@@ -375,6 +388,31 @@ void CKernel::HandleKey (char c)
 
 	// the modal voice (7) has no VCF: the VCF keys play its resonator - [ ] model, f/F geometry, g/G brightness,
 	// e/E damping, r/R position, { } space
+	// Beads (8): [ ] its input (the mix, tracks 1-7, external), f/F time, g/G size, e/E density, r/R feedback,
+	// { } dry / wet, a/A reverb, j/J pitch, o/O its level, p freeze, k quality
+	if (t == 7 && c && strchr ("[]{}fFgGeErRaAjJoOpk", c))
+	{
+		auto nudge = [] (int k, float d, float lo, float hi) { fl_mod_set (3, k, Clamp (fl_mod_get (3, k) + d, lo, hi)); };
+		const float d = (c >= 'A' && c <= 'Z') || c == '}' ? 0.05f : -0.05f;
+		switch (c)
+		{
+		case '[': case ']': fl_mod_set (3, 12, (float) (((int) fl_mod_get (3, 12) + (c == ']' ? 1 : 8)) % 9)); break;
+		case 'f': case 'F': nudge (1, d, 0.f, 1.f); break;
+		case 'g': case 'G': nudge (2, d, 0.f, 1.f); break;
+		case 'e': case 'E': nudge (5, d, 0.f, 1.f); break;
+		case 'r': case 'R': nudge (6, d, 0.f, 1.f); break;
+		case '{': case '}': nudge (7, d, 0.f, 1.f); break;
+		case 'a': case 'A': nudge (8, d, 0.f, 1.f); break;
+		case 'j': case 'J': nudge (4, c == 'J' ? 1.f : -1.f, -24.f, 24.f); break;
+		case 'o': case 'O': nudge (13, d, 0.f, 1.5f); break;
+		case 'p': fl_mod_set (3, 9, fl_mod_get (3, 9) > 0.5f ? 0.f : 1.f); break;
+		case 'k': fl_mod_set (3, 10, (float) (((int) fl_mod_get (3, 10) + 1) % 4)); break;
+		}
+		pyoko_ui::Show (ScreenTrack, nMs);
+		UiSettings ();
+		PrintStatus ();
+		return;
+	}
 	if (t == 6 && c && strchr ("[]{}fFgGeErR", c))
 	{
 		auto nudge = [] (int k, float d) { fl_trk_set (7, k, Clamp (fl_trk_get (7, k) + d, 0.f, 1.f)); };
@@ -399,7 +437,7 @@ void CKernel::HandleKey (char c)
 		fl_set (7, (float) (sw - 50) / 50.f);
 		break;
 	}
-	case '1': case '2': case '3': case '4': case '5': case '6': case '7': m_nTrack = c - '1'; nShow = ScreenTrack; break;
+	case '1': case '2': case '3': case '4': case '5': case '6': case '7': case '8': m_nTrack = c - '1'; nShow = ScreenTrack; break;
 	case 'c':			// the song's progression
 		fl_wave_cfg (5, (float) (((int) fl_wave_cfg_get (5) + 1) % fl_num_progressions ()));
 		nShow = ScreenTrack;
@@ -407,7 +445,7 @@ void CKernel::HandleKey (char c)
 
 	// the edited track: on / off, sequencer, Euclidean pattern, VCF
 	case 'm': SetTrackOn (t, !TrackOn (t)); nShow = ScreenTrack; break;
-	case 'q': SetSeq (t, (SeqOf (t) + 1) % 3); nShow = ScreenTrack; break;
+	case 'q': SetSeq (t, (SeqOf (t) + 1) % (t == 7 ? 4 : 3)); nShow = ScreenTrack; break;
 	case 'z': case 'x': case ',': case '.': case 'v': case 'b':
 	{
 		int n, k, r;
@@ -599,8 +637,20 @@ void CKernel::PrintStatus (void)
 			m_bPlaying ? "playing" : "paused", pyoko_scene_name (m_nScene), (double) fl_get (4),
 			(int) (fl_get (7) * 50.f + 50.5f), fl_chord_name (prog, 0), fl_chord_name (prog, 1),
 			fl_chord_name (prog, 2), fl_chord_name (prog, 3), m_nTrack + 1);
-	for (int t = 0; t < 7; t++)
+	for (int t = 0; t < 8; t++)
 	{
+		if (t == 7)
+		{
+			int n, k, r;
+			Pattern (t, n, k, r);
+			static const char *const kQuality[4] = {"dirty tape", "clean tape", "vintage", "digital"};
+			m_Logger.Write (FromKernel, LogNotice, "%c 8 %-9s %-3s on %s, seeds: %s, E(%d,%d)+%d, %s%s, wet %d%%, level %d%%",
+					t == m_nTrack ? '>' : ' ', kTrackName[7], TrackOn (7) ? "on" : "off",
+					kBeadsSrc[(int) fl_mod_get (3, 12) % 9], kBeadsSeed[SeqOf (7) & 3], k, n, r,
+					kQuality[(int) fl_mod_get (3, 10) & 3], fl_mod_get (3, 9) > 0.5f ? ", frozen" : "",
+					(int) (fl_mod_get (3, 7) * 100.f + .5f), (int) (fl_mod_get (3, 13) * 100.f + .5f));
+			continue;
+		}
 		if (t == 6)
 		{
 			int n, k, r;
@@ -643,7 +693,7 @@ void CKernel::PrintStatus (void)
 void CKernel::PrintHelp (void)
 {
 	m_Logger.Write (FromKernel, LogNotice,
-		"Keys: space play/pause, l/L scene -/+, t/T tempo, s/S swing, c chords, 1-7 edit track, Tab screen, i status, ? help");
+		"Keys: space play/pause, l/L scene -/+, t/T tempo, s/S swing, c chords, 1-8 edit track, Tab screen, i status, ? help");
 	m_Logger.Write (FromKernel, LogNotice,
 		"Track: m on/off, q sequencer (Euclid/Marbles/shift), z/x hits, ,/. steps, v/b rotate, [ ] { } filter models, "
 		"f/F g/G cutoffs, e/E r/R resonances, p series/parallel");
@@ -653,6 +703,9 @@ void CKernel::PrintHelp (void)
 	m_Logger.Write (FromKernel, LogNotice,
 		"Modal (7): k exciter (strike/bow/blow/bow+strike), a/A contour, j/J timbre, y pattern, o/O octave, "
 		"[ ] resonator model, f/F geometry, g/G brightness, e/E damping, r/R position, { } space");
+	m_Logger.Write (FromKernel, LogNotice,
+		"Beads (8): [ ] input (mix, tracks 1-7, external), q seeds (density/notes/16ths/lane), f/F time, g/G size, "
+		"e/E density, r/R feedback, { } dry/wet, a/A reverb, j/J pitch, o/O level, p freeze, k quality");
 	m_Logger.Write (FromKernel, LogNotice,
 		"FX: B Beads on/off | V Vinyl Sim on/off, h/H comp, u/U noise, d/D wow, ( ) input dB, - = output dB, "
 		"C compressor firmware/reconstructed");
