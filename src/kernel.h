@@ -43,6 +43,10 @@ private:
 	// the keys work on the engine's values (its getters), on the track they edit
 	void Scene (int nScene);
 	bool IsOsc (int t) const { return t == 0 || t == 4; }
+	bool IsDrums (int t) const { return t == 2 || t == 8; }		// drum machines A, B
+	bool IsBass (int t) const { return t == 5 || t == 9; }		// basses A, B
+	void SelectSlot (int nSlot);		// the track (slot) the keys edit, and its instance
+	void FxKey (char c);			// the track FX: / focus, < > adjust, I / K insert types
 	int Lane (int t) const { return t == 4 ? 1 : 0; }
 	int SeqOf (int t);
 	void SetSeq (int t, int nSeq);
@@ -75,7 +79,9 @@ private:
 #endif
 
 	boolean			m_bPlaying;
-	int			m_nTrack;		// 0..5: the track the keys edit
+	int			m_nSlot;		// 1..8: the track (slot) the keys edit
+	int			m_nTrack;		// 0..9: the machine instance it plays (fl_trk_set's numbering - 1)
+	int			m_nFxFocus;		// the track FX control '<' '>' change
 	int			m_nDrumVoice;		// 0..3: the drum voice they edit
 	int			m_nExciter;		// track 7: the exciter k chose last (kExciter)
 	int			m_nScene;

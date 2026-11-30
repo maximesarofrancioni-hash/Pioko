@@ -131,3 +131,14 @@ every sample whatever the patch, and the 8 bowed waveguides run even with the bo
 of its 2.43 G. Untouched for now (Elements is unmodified); a copy whose modes run four to a SIMD register, with the
 bowed modes skipped while the bow is silent, would roughly halve it.
 
+
+## The track effects
+
+Dub techno with four inserts on (a compressor, a drive, a bit crusher and a filter), sends to both, 6 s: the inserts
+128 M instructions (about 21 M a second), the reverb 73 M and the delay with it 118 M (about 20 M a second). The
+compressor computes its gain every 8 samples, ramped (a log and a power per 8 samples instead of per sample). The
+sends are skipped while nothing is sent to them and their tails have died away (12 s under -100 dB); an insert that
+is off costs nothing.
+
+Routing every track through its own buffer, its inserts, level, pan and sends changed no sample of the eight scenes
+(16-bit output) before they were given effects.

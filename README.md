@@ -2,32 +2,45 @@
 
 (Some files keep their old filter-lab names.)
 
-An eight-track groovebox: two osc440 3rd Wave-style voices, two slicing samplers, a drum machine (Mutable Instruments
-Plaits' drum models), a mono bass, each through two [sst-filters](https://github.com/surge-synthesizer/sst-filters)
-models, a modal voice (Mutable Instruments Elements) and Beads on any of them, the mix or an external input, sequenced by Euclidean patterns, Mutable Instruments Marbles or a shift register on the song's chords,
-modulated by Tides 2, through the SP-303 Vinyl Sim. Eight scenes set it all up in one go. It runs as a bare-metal Pi 4 kernel
+An eight-track groovebox laid out like an Elektron Tonverk: each track picks its machine - an osc440 3rd Wave-style
+voice, a slicing sampler, a drum machine (Mutable Instruments Plaits' drum models), a mono bass (these four through
+two [sst-filters](https://github.com/surge-synthesizer/sst-filters) models), a modal voice (Mutable Instruments
+Elements) or Beads (on the mix, a track or an external input) - then two insert effects, its level and pan, and two
+sends (a reverb, a tempo-synced delay). Sequenced by Euclidean patterns, Mutable Instruments Marbles or a shift
+register on the song's chords, modulated by Tides 2, the master through the SP-303 Vinyl Sim. Eight scenes set it all up in one go. It runs as a bare-metal Pi 4 kernel
 ([Circle](https://github.com/rsta2/circle)) into a PCM5102 DAC, and in the browser with a display and an effects
 page (see [Browser version](#browser-version)). Both run the same engine, `core/`.
 
 ```
             SEQ (per track: Euclid | Marbles | shift register), on the song's chords
-Track 1:  OSC (osc440, 16 voices)      -> VCF (2 sst filters, per voice) -> AMP (env 2) --+
-Track 2:  SAMPLER                      -> VCF (2 sst filters)            -> AMP (att/dec) |
-Track 3:  DRUMS (kick, snare, 2 hats)  -> VCF (2 sst filters)            -> level         +-> FX: Beads -> Vinyl Sim
-Track 4:  SAMPLER 2                    -> VCF (2 sst filters)            -> AMP (att/dec) |
-Track 5:  OSC 2 (osc440, 16 voices)    -> VCF (2 sst filters, per voice) -> AMP (env 2)   |
-Track 6:  BASS (saw/square + sub)      -> VCF (2 sst filters)            -> AMP (ADSR)    |
-Track 7:  MODAL (Elements: bow / blow / strike -> modes / string / strings, its reverb) -> level -+
-Track 8:  BEADS on its input: the mix (in place, before the Vinyl Sim), one of tracks 1-7 (taken out of the
-          mix and played through it) or the external input; grains at its density or seeded by its own lane
+Track 1-8:  MACHINE -> INSERT 1 -> INSERT 2 -> level, pan --+--------------------> MIX -> limiter -> Vinyl Sim
+                                                            +-> send A: reverb --+
+                                                            +-> send B: delay  --+
+MACHINE, one per track, from the instances there are:
+  OSC      osc440, 16 voices           -> VCF (2 sst filters, per voice) -> AMP (env 2)     2 (A, B)
+  SAMPLER  slicing, resampling the mix -> VCF (2 sst filters)            -> AMP (att/dec)   2
+  DRUMS    kick, snare, 2 hats         -> VCF (2 sst filters)            -> level           2
+  BASS     saw/square + sub            -> VCF (2 sst filters)            -> AMP (ADSR)      2
+  MODAL    Elements: bow / blow / strike -> modes / string / strings, its reverb             1
+  BEADS    on the mix (in place, before the sends), a track (taken out of the mix and played
+           through it) or the external input; grains at its density or seeded by its lane   1
+INSERTS: off, drive, bit crusher, filter, chorus, compressor (core/fx/trackfx.h)
 ```
+
+By default track n plays instance n: 1 osc A, 2 sampler A, 3 drums A, 4 sampler B, 5 osc B, 6 bass A, 7 modal,
+8 Beads; drums B and bass B start free. A track takes a free instance of the machine you pick (if both of a kind are
+in use, it keeps its machine and says which tracks have them); an instance no track holds is not played, and keeps
+its settings. The samplers render after the other tracks, so each resamples everything else. Not yet like the
+Tonverk: its bus tracks, a third send, multisampled machines and the per-step parameter locks.
 
 **Scenes** (`core/scenes.cpp`, the same on the Pi and the page): Lofi hip hop (78 BPM), Boom bap (90, an analog kit,
 the e-piano on jazzy 9ths, mallet chops on the shift register), Deep house (122, four on the floor, supersaw stabs,
 an octave bass), Dub techno (118, one chord stab thrown into Beads' echoes), Ambient (64, a pad drifting with Tides,
 glass bells and mallets on Marbles, a big Beads cloud), Trip hop (82, the break slowed down, a glass lead on the shift
 register), Acid (126, the bass on the shift register through a resonant diode ladder), Modal (100, the modal voice
-struck like a marimba on the lofi 9ths, up and down, over a soft pad). Each starts from the engine's
+struck like a marimba on the lofi 9ths, up and down, over a soft pad). Their tracks use the inserts and sends (the dub
+chord into a long dark delay, the house and boom bap kits compressed, the acid line driven, the trip hop break half
+crushed). Each starts from the engine's
 defaults; tracks a scene does not use stay off.
 
 **The tracks.** The drums are four Plaits voices (analog or synthetic kick and snare, two hi-hat models), each on its
@@ -82,6 +95,7 @@ UART: USB-serial adapter on GPIO14/15, 115200 baud.
 space      play / pause                 l / L    previous / next scene
 t / T      tempo -/+ 2 BPM              s / S    swing -/+ 2%
 1 - 8      edit track 1 - 8             c        the next chord progression
+M          the track's machine: the next one with a free instance
 Tab        next screen (display)        i        status      ? help
 
 the edited track
@@ -122,6 +136,12 @@ e / E      density -/+                  r / R    feedback -/+
 j / J      pitch -/+ 1 st               o / O    its level (on a track or the input) -/+
 p          freeze                       k        quality: dirty tape > clean tape > vintage > digital
 
+track FX (the TRACK FX screen)
+I / K      insert 1 / 2: off > drive > bit crusher > filter > chorus > compressor
+/          the next control: inserts' three each, level, pan, sends A / B, reverb size / tone / return,
+           delay time / feedback / tone / return
+< / >      change it
+
 B          Beads on / off               V        Vinyl Sim on / off
 h / H      Vinyl comp -/+ 8             u / U    Vinyl noise -/+ 8
 d / D      Vinyl wow -/+ 8              C        Vinyl compressor: firmware / reconstructed
@@ -156,8 +176,8 @@ pulse), `BRIGHTNESS`.
 
 The screen follows the keys: the edited track's own (SEQ for the osc440s, SAMPLER for the samplers, DRUMS, BASS,
 MODAL, BEADS),
-FILTER for the filter keys, VINYL for the Vinyl Sim's, FX for Beads; **Tab** steps through the track's screen,
-FILTER, FX, VINYL. `make -C host screens && ./host/screens DIR`
+FILTER for the filter keys, TRACK FX for the track FX keys, VINYL for the Vinyl Sim's, FX for Beads; **Tab** steps
+through the track's screen, FILTER, TRACK FX, FX, VINYL. `make -C host screens && ./host/screens DIR`
 draws them on a PC (PPM files) and checks the link.
 
 ### Build without a compiler (GitHub Actions)
@@ -247,12 +267,13 @@ signal path above (eight tracks into the Vinyl Sim).
 Each track's VCF is two sst-filters models (any of 27, `synth/sst_filter.cpp`) in series or parallel. On the osc440
 tracks they sit in each voice (filter 1 in its SVF's place, filter 2 in its ladder's, with envelope 1, key tracking and
 the matrix); on the others they filter the track's output, with their own filter envelope. Each track picks its
-sequencer: its own Euclidean pattern, Marbles or the shift register (see [the tracks](#pyoko-ぴょこ)). The FX page
-switches Beads and the Vinyl Sim on and off. The header's Track switch (1-8) picks what SEQ, GEN, FILTER and ENV
-show: tracks 1 and 2 have their full pages; tracks 3-7 their own panels (the drums' voices, the bass, the second
-sampler, the second osc440's preset, the modal voice's exciter and resonator - its FILTER page is its resonator - and Beads' input, seeds and lane; its
-knobs are the FX page's). SEQ holds the scene buttons and the song's chords: a scene loads in the engine
-and the page reads every value back.
+sequencer: its own Euclidean pattern, Marbles or the shift register (see [the tracks](#pyoko-ぴょこ)). The header's
+Track switch (1-8) picks the track, and the menu next to it its machine; SEQ, GEN, FILTER and ENV show what that
+machine has: osc440 A and sampler A their full pages, the others their own panels (the drums' voices, the bass, the
+sampler, the osc440's preset, the modal voice's exciter and resonator - its FILTER page is its resonator - and Beads'
+input, seeds and lane, its knobs the FX page's). The FX page holds the track's two inserts, level, pan and sends, the
+reverb and the delay, Beads and the Vinyl Sim; its encoders are the inserts' controls and the sends, its screen
+TRACK FX. SEQ holds the scene buttons and the song's chords: a scene loads in the engine and the page reads every value back.
 
 Page keys, left to right: SEQ (SEQ, MARBLES, SHIFT) | GEN (OSC, SAMPLER) | VCF (FILTER) | AMP (ENV) | MOD (TIDES,
 MATRIX) | FX. The header holds tempo, swing and the track.

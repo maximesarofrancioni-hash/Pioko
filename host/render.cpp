@@ -55,6 +55,22 @@ int main(int argc, char **argv)
         fl_mod_set(3, 14, 16.f); fl_mod_set(3, 15, 5.f); fl_mod_set(3, 7, 0.7f); fl_mod_set(3, 8, 0.5f);
         fl_mod_set(3, 2, 0.4f); fl_mod_set(3, 1, 0.6f);
     }
+    if (getenv("TONV"))       // slots, inserts, sends: the dub chord into the delay and reverb, a second drum machine in
+    {                         // slot 7, the drums compressed, the bass driven
+        fl_slot_set(1, 5, 0.45f); fl_slot_set(1, 4, 0.3f);
+        fl_send_set(1, 0, 3.f); fl_send_set(1, 1, 0.55f);
+        fl_slot_set(3, 10, 5.f); fl_slot_set(3, 11, 0.6f);
+        fl_slot_set(6, 10, 1.f); fl_slot_set(6, 11, 0.4f);
+        fl_slot_set(7, 0, 3.f);   // slot 7: drums (the free drum machine, B)
+        fl_drum_sel(1);
+        for (int v = 0; v < 4; ++v) fl_drum_set(v, 6, 0.f);
+        fl_drum_set(1, 6, 1.f); fl_drum_set(1, 7, 16.f); fl_drum_set(1, 8, 3.f); fl_drum_set(1, 9, 2.f); fl_drum_set(1, 0, 1.f);
+        fl_drum_sel(0);
+        fl_trk_set(9, 0, 1.f); fl_trk_set(9, 1, 0.6f);
+        fl_slot_set(7, 10, 2.f); fl_slot_set(7, 20, 3.f); fl_slot_set(7, 21, 0.5f); fl_slot_set(7, 23, 1.f);
+        fl_slot_set(7, 3, 0.5f); fl_slot_set(7, 5, 0.3f);
+        printf("slot 7 plays instance %d\n", (int)fl_slot_get(7, 1));
+    }
     if (getenv("OSC2OFF")) { fl_wave_sel(1); fl_wave_cfg(4, 1.f); fl_wave_sel(0); }
     if (getenv("BASSOPEN")) { fl_trk_set(6, 12, 135.f); fl_trk_set(6, 14, 0.f); fl_trk_set(6, 18, 0.f); }
     const long frames = (long)(secs * sr);

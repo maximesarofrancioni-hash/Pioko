@@ -73,6 +73,8 @@ void pyoko_scene_lofi()
     // the Vinyl Sim's noise and wow; -8 dB in, -5 dB out: hardly any clipping
     fl_vin_set(6, 0.f); fl_vin_set(1, 64.f); fl_vin_set(2, 48.f); fl_vin_set(3, 40.f);
     fl_vin_set(4, -8.f); fl_vin_set(5, -5.f); fl_vin_set(0, 1.f);
+    // the e-piano into a dark room
+    fl_slot_set(1, 4, 0.22f); fl_send_set(0, 0, 0.55f); fl_send_set(0, 1, 0.35f);
 }
 
 // ---------------------------------------------------------------- the other scenes
@@ -151,6 +153,20 @@ void Modal(int model, float contour, float bow, float blow, float strike, float 
     for (int i = 0; i < 21; ++i) fl_trk_set(7, 40 + i, k[i]);
     fl_trk_set(7, 1, level); fl_trk_set(7, 0, 1.f);
 }
+// a track's (slot's) insert: k 0 / 1, type (Insert::Type), its three controls
+void Ins(int s, int k, int type, float a, float b, float c)
+{
+    fl_slot_set(s, 10 + 10 * k, (float)type);
+    fl_slot_set(s, 11 + 10 * k, a); fl_slot_set(s, 12 + 10 * k, b); fl_slot_set(s, 13 + 10 * k, c);
+}
+// a track's sends: A the reverb, B the delay
+void Sends(int s, float rev, float dly) { fl_slot_set(s, 4, rev); fl_slot_set(s, 5, dly); }
+// the send effects: reverb size, tone, return; delay time (16ths), feedback, tone, return
+void SendFx(float size, float tone, float rret, float time, float fb, float dtone, float dret)
+{
+    fl_send_set(0, 0, size); fl_send_set(0, 1, tone); fl_send_set(0, 2, rret);
+    fl_send_set(1, 0, time); fl_send_set(1, 1, fb); fl_send_set(1, 2, dtone); fl_send_set(1, 3, dret);
+}
 void Start(float bpm, float swingPct, int prog)
 {
     fl_reset();
@@ -182,6 +198,9 @@ void BoomBap()
     fl_mod_set(0, 0, 8.f); fl_mod_set(0, 1, 0.1f); fl_mod_set(0, 4, 0.f);
     Vcf(4, 17, 5, 105.f, 0.1f, 135.f, 0.f, 0.f, 200.f, 1.f, false);
     Vinyl(true, 70, 40, 25, -12.f, -5.f);
+    Ins(3, 0, 5, 0.45f, 0.35f, 1.f);        // the kit compressed
+    Sends(1, 0.2f, 0.f); Sends(4, 0.15f, 0.2f);
+    SendFx(0.5f, 0.4f, 0.6f, 3.f, 0.35f, 0.45f, 0.5f);
 }
 
 // 122 BPM: four on the floor, a synthetic clap on 2 and 4, open hats on the off-beats, supersaw chord stabs on the
@@ -200,6 +219,10 @@ void DeepHouse()
     Bass(0.0f, 0.3f, 0.f, 2.f, 180.f, 0.2f, 40.f, 1.f, 1, 1, 16, 4, 2);
     Vcf(6, 5, 17, 64.f, 0.3f, 135.f, 0.f, 24.f, 120.f, 1.3f, false);
     fl_trk_set(6, 1, 0.55f);
+    Ins(3, 0, 5, 0.35f, 0.6f, 1.f);         // the kit glued
+    fl_trk_set(3, 1, 0.5f);
+    Sends(1, 0.2f, 0.25f);                  // the stabs into a dotted-eighth delay
+    SendFx(0.55f, 0.6f, 0.6f, 3.f, 0.4f, 0.55f, 0.5f);
 }
 
 // 118 BPM: one chord stab, mostly Cm9, short and dark, thrown into Beads' long echoes and reverb; kick and off-beat
@@ -219,6 +242,8 @@ void DubTechno()
     Vcf(6, 17, 5, 58.f, 0.f, 135.f, 0.f, 0.f, 200.f, 1.f, false);
     Beads(0.65f, 0.55f, 0.35f, 0.7f, 0.5f, 0.55f);
     Vinyl(true, 50, 24, 10, -6.f, -6.f);
+    Sends(1, 0.3f, 0.45f);                  // the chord into a long, dark delay and the reverb
+    SendFx(0.75f, 0.4f, 0.6f, 3.f, 0.6f, 0.35f, 0.55f);
 }
 
 // 64 BPM: a slow pad, one chord a bar, its cutoff drifting with Tides; the glass bells on Marbles; the mallet notes
@@ -236,6 +261,8 @@ void Ambient()
     Vcf(4, 17, 5, 135.f, 0.f, 135.f, 0.f, 0.f, 200.f, 1.f, false);
     Beads(0.55f, 0.8f, 0.6f, 0.55f, 0.55f, 0.75f);
     Vinyl(false, 64, 0, 0, 0.f, 0.f);
+    Sends(1, 0.4f, 0.f); Sends(5, 0.25f, 0.3f);
+    SendFx(0.9f, 0.55f, 0.55f, 6.f, 0.45f, 0.5f, 0.45f);
 }
 
 // 82 BPM: the break slowed down, a dark poly on minor chords, a glass lead on the shift register, a deep bass,
@@ -252,6 +279,9 @@ void TripHop()
     Bass(0.2f, 0.6f, 40.f, 3.f, 400.f, 0.5f, 120.f, 3.f, 1, 2, 16, 3, 0);
     Vcf(6, 17, 5, 62.f, 0.2f, 135.f, 0.f, 10.f, 200.f, 1.f, false);
     Vinyl(true, 80, 64, 50, -12.f, -5.f);
+    Ins(2, 0, 2, 0.4f, 0.15f, 0.5f);        // the break half crushed
+    Sends(1, 0.3f, 0.f); Sends(5, 0.2f, 0.3f);
+    SendFx(0.6f, 0.4f, 0.6f, 4.f, 0.4f, 0.4f, 0.5f);
 }
 
 // 126 BPM: an acid line - the bass on the shift register through a resonant diode ladder with a snappy envelope and
@@ -272,6 +302,9 @@ void Acid()
     Vcf(6, 6, 17, 50.f, 0.78f, 135.f, 0.f, 40.f, 170.f, 1.6f, false);
     fl_trk_set(6, 1, 0.6f);
     Vinyl(false, 64, 0, 0, 0.f, 0.f);
+    Ins(6, 0, 1, 0.35f, 0.6f, 0.8f);        // the acid line driven
+    Sends(6, 0.f, 0.2f); Sends(1, 0.25f, 0.f);
+    SendFx(0.5f, 0.6f, 0.5f, 3.f, 0.35f, 0.6f, 0.5f);
 }
 
 // 100 BPM, swung: the modal voice struck like a marimba on the lofi 9th chords, up and down, over a soft pad, a
@@ -291,6 +324,8 @@ void ModalScene()
     Vcf(6, 17, 5, 64.f, 0.1f, 135.f, 0.f, 8.f, 160.f, 1.f, false);
     fl_trk_set(6, 1, 0.6f);
     Vinyl(true, 60, 20, 15, -8.f, -5.f);
+    Sends(7, 0.3f, 0.2f); Sends(1, 0.25f, 0.f);
+    SendFx(0.6f, 0.5f, 0.6f, 3.f, 0.35f, 0.5f, 0.45f);
 }
 
 struct Scene { const char *name; void (*fn)(); };

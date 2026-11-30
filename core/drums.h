@@ -8,6 +8,7 @@ class Drums
 {
 public:
 	enum { kKick, kSnare, kClosed, kOpen, kVoices };
+	enum { kInstances = 2 };		// drum machines the engine can have (each its own Plaits engines)
 	struct Voice
 	{
 		int model = 0;			// kick / snare: 0 analog, 1 synthetic; hats: 0 square noise, 1 ring mod
@@ -21,7 +22,7 @@ public:
 	};
 	Voice v[kVoices];
 
-	void Init (float sampleRate);
+	void Init (float sampleRate, int id = 0);	// id: which engines (0 .. kInstances - 1)
 	bool Hit (int voice, int step) const;
 	void Tick (int step);			// its patterns: triggers the voices whose step it is
 	void Trigger (int voice, float accent);
@@ -31,6 +32,7 @@ public:
 
 private:
 	float m_sr = 44100.f;
+	int m_id = 0;
 	bool m_trig[kVoices] = {};
 	float m_accent[kVoices] = {};
 	unsigned m_trigs[kVoices] = {};

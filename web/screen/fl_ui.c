@@ -24,7 +24,7 @@
 const theme_t *T = &EMBER;          /* the theme of the frame being drawn (ui_boot.c reads it) */
 uint32_t ui_chord_flash;
 
-enum { SCR_FL_HOME, SCR_FL_FILTER, SCR_FL_EUCLID, SCR_FL_VINYL, SCR_FL_WAVE, SCR_FL_ENV, SCR_FL_LFO, SCR_FL_WFLT, SCR_FL_PLAY, SCR_FL_SHIFT, SCR_FL_MARBLES, SCR_FL_BEADS, SCR_FL_MATRIX, SCR_FL_SAMPLER, SCR_FL_FX, SCR_FL_SAMP_AMP, SCR_FL_DRUMS, SCR_FL_BASS, SCR_FL_MODAL, SCR_FL_N };
+enum { SCR_FL_HOME, SCR_FL_FILTER, SCR_FL_EUCLID, SCR_FL_VINYL, SCR_FL_WAVE, SCR_FL_ENV, SCR_FL_LFO, SCR_FL_WFLT, SCR_FL_PLAY, SCR_FL_SHIFT, SCR_FL_MARBLES, SCR_FL_BEADS, SCR_FL_MATRIX, SCR_FL_SAMPLER, SCR_FL_FX, SCR_FL_SAMP_AMP, SCR_FL_DRUMS, SCR_FL_BASS, SCR_FL_MODAL, SCR_FL_TFX, SCR_FL_N };
 enum { POP_OFF, POP_FL_KNOB, POP_FL_MODEL };
 enum { ENTER_MS = 140, HOLD_MS = 800, EXIT_MS = 110, BINS = 64 };
 
@@ -69,6 +69,8 @@ static struct {
     /* MODAL (track 7, Elements): model, exciter bow / blow / strike, resonator geometry / brightness / damping /
      * position / space (0..100), its lane, the note sounding (-1 none), the exciter and resonator meters (0..100) */
     int el_model, el_exc[3], el_res[5], el_n, el_k, el_r, el_on, el_note, el_mexc, el_mres;
+    /* TRACK FX: the slot's two inserts (type, three controls 0..100), its level (0..150), pan (-100..100), sends */
+    int tf_type[2], tf_p[2][3], tf_lvl, tf_pan, tf_snd[2];
     int sa_atk, sa_dec, sa_lvl, sa_fenv, sa_fdec;   /* the sampler track's AMP: attack, decay ms (0 hold), level %, filter env st, its decay ms */
     char mx_txt[10][16]; int mx_amt[10], mx_n, mx_focus;         /* MATRIX: up to 10 rows, amount -1000..1000 */
     /* ENV: per envelope attack/decay/release ms, sustain %, live level 0..1000 */
@@ -92,7 +94,7 @@ static struct {
 /* ---------------------------------------------------------------- chrome */
 static void status(uint32_t now)
 {
-    static const char *const NAMES[SCR_FL_N] = { "", "", "", "VINYL", "WAVE", "ENV", "TIDES", "FILTER", "SEQ", "SHIFT", "MARBLES", "BEADS", "MATRIX", "SAMPLER", "FX", "AMP", "DRUMS", "BASS", "MODAL" };
+    static const char *const NAMES[SCR_FL_N] = { "", "", "", "VINYL", "WAVE", "ENV", "TIDES", "FILTER", "SEQ", "SHIFT", "MARBLES", "BEADS", "MATRIX", "SAMPLER", "FX", "AMP", "DRUMS", "BASS", "MODAL", "TRACK FX" };
     char b[16];
     gfx_rect(0, 0, W, 7, T->bg);
     snprintf(b, sizeof b, "%02d", M.screen + 1); gfx_text(b, 2, 1, T->dim, 1);
@@ -418,8 +420,8 @@ static void scr_wflt(void)
     uint16_t col[2];
     distinct_colours(col, hue, 2);
     gfx_text(M.f_par ? "PARALLEL" : "SERIES", 4, 10, T->ink, 2);
-    static const char *const TRK[6] = { "OSC", "SAMPLER", "DRUMS", "SAMPLER 2", "OSC 2", "BASS" };
-    const char *trk = TRK[(unsigned)M.sel % 6];           /* the track shown */
+    static const char *const TRK[10] = { "OSC", "SAMPLER", "DRUMS", "SAMPLER 2", "OSC 2", "BASS", "MODAL", "BEADS", "DRUMS 2", "BASS 2" };
+    const char *trk = TRK[(unsigned)M.sel % 10];          /* the machine shown */
     gfx_text(trk, XR + 1 - gfx_text_w(trk, 1), 13, T->dim, 1);
     const bool open1 = M.f_svf_hz <= 0, open2 = M.f_lad_hz <= 0;   /* fully open: left out */
     char b[40];
@@ -596,6 +598,50 @@ static void scr_modal_draw(void)
         if (hh) gfx_rect(x, ly, 5, 9, here ? T->accent : M.el_on ? T->ink : T->line);
         else if (here) gfx_frame(x, ly, 5, 9, T->accent);
         else gfx_rect(x + 2, ly + 4, 1, 1, T->line);
+    }
+    mod_foot();
+}
+
+/* TRACK FX: the slot's chain - its two inserts as boxes (the type, its three controls as bars), then its level,
+ * pan and the two sends */
+static void scr_tfx(void)
+{
+    static const char *const TYPE[6] = { "OFF", "DRIVE", "CRUSH", "FILTER", "CHORUS", "COMP" };
+    static const char *const PL[6][3] = { { "", "", "" }, { "AMT", "TON", "MIX" }, { "BIT", "DWN", "MIX" },
+                                          { "CUT", "RES", "MOD" }, { "RAT", "DEP", "MIX" }, { "AMT", "SPD", "MIX" } };
+    mod_head();
+    const int top = GT - 5;
+    for (int k = 0; k < 2; k++) {
+        const int x = 2 + k * 74, t = M.tf_type[k] < 0 || M.tf_type[k] > 5 ? 0 : M.tf_type[k];
+        gfx_frame(x, top, 71, 30, t ? T->accent : T->line);
+        char b[12]; snprintf(b, sizeof b, "%d %s", k + 1, TYPE[t]);
+        gfx_text(b, x + 3, top + 3, t ? T->ink : T->dim, 1);
+        if (!t) continue;
+        for (int i = 0; i < 3; i++) {
+            int y = top + 11 + i * 6, v = M.tf_p[k][i] < 0 ? 0 : M.tf_p[k][i] > 100 ? 100 : M.tf_p[k][i];
+            gfx_text(PL[t][i], x + 3, y, T->dim, 1);
+            gfx_rect(x + 20, y + 2, 46, 1, T->line);
+            gfx_rect(x + 20, y + 1, v * 46 / 100 > 0 ? v * 46 / 100 : 1, 3, T->ink);
+        }
+        if (k == 0) gfx_text(">", 73, top + 12, T->dim, 1);
+    }
+    /* level, pan, the sends */
+    const int y = top + 34;
+    static const char *const L4[4] = { "LVL", "PAN", "REV", "DLY" };
+    for (int i = 0; i < 4; i++) {
+        const int x = 2 + i * 37;
+        gfx_text(L4[i], x, y, T->dim, 1);
+        gfx_rect(x, y + 8, 33, 1, T->line);
+        if (i == 1) {
+            int c = x + 16 + (M.tf_pan < -100 ? -100 : M.tf_pan > 100 ? 100 : M.tf_pan) * 16 / 100;
+            gfx_rect(x + 16, y + 6, 1, 5, T->line);
+            gfx_rect(c - 1, y + 6, 3, 5, T->accent);
+        } else {
+            int v = i == 0 ? M.tf_lvl * 100 / 150 : M.tf_snd[i - 2];
+            if (v < 0) v = 0;
+            if (v > 100) v = 100;
+            if (v) gfx_rect(x, y + 7, v * 33 / 100 > 0 ? v * 33 / 100 : 1, 3, i == 0 ? T->ink : T->accent);
+        }
     }
     mod_foot();
 }
@@ -1048,6 +1094,9 @@ API void scr_modal(int model, int bow, int blow, int strike, int geo, int bright
   M.el_res[0] = geo; M.el_res[1] = bright; M.el_res[2] = damp; M.el_res[3] = pos; M.el_res[4] = space; }
 API void scr_modal_lane(int n, int k, int r, int on) { M.el_n = n; M.el_k = k; M.el_r = r; M.el_on = on; }
 API void scr_modal_live(int note, int exc, int res) { M.el_note = note; M.el_mexc = exc; M.el_mres = res; }
+API void scr_tfx_ins(int k, int type, int a, int b, int c)
+{ if (k < 0 || k > 1) return; M.tf_type[k] = type; M.tf_p[k][0] = a; M.tf_p[k][1] = b; M.tf_p[k][2] = c; }
+API void scr_tfx_mix(int level, int pan, int sa, int sb) { M.tf_lvl = level; M.tf_pan = pan; M.tf_snd[0] = sa; M.tf_snd[1] = sb; }
 API void scr_bass_step(int step, int note) { M.bs_note[step & 15] = (int8_t)(note < 0 || note > 127 ? -1 : note); }
 API void scr_bass_cur(int note) { M.bs_cur = note; }
 API void scr_beads_state(int time, int size, int dens, int pitch, int freeze, int in, int out)
@@ -1184,6 +1233,7 @@ API int scr_frame(uint32_t now)
         case SCR_FL_DRUMS: scr_drums(now); break;
         case SCR_FL_BASS: scr_bass(); break;
         case SCR_FL_MODAL: scr_modal_draw(); break;
+        case SCR_FL_TFX: scr_tfx(); break;
         default: scr_wave(now); break;
         }
         status(now);

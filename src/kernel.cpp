@@ -23,7 +23,9 @@ static int ClampI (int x, int lo, int hi) { return x < lo ? lo : (x > hi ? hi : 
 
 static const char *const kSeqName[] = {"Euclid", "Marbles", "shift"};
 static const char *const kStyleName[] = {"chords", "arp", "bass"};
-static const char *const kTrackName[] = {"osc440", "sampler", "drums", "sampler 2", "osc440 2", "bass", "modal", "beads"};
+static const char *const kTrackName[] = {"osc440", "sampler", "drums", "sampler 2", "osc440 2", "bass", "modal", "beads", "drums 2", "bass 2"};
+static const char *const kMachName[] = {"none", "osc440", "sampler", "drums", "bass", "modal", "beads"};
+static const char *const kInsName[] = {"off", "drive", "bit crusher", "filter", "chorus", "compressor"};
 static const char *const kBeadsSrc[] = {"the mix", "track 1", "track 2", "track 3", "track 4", "track 5", "track 6", "track 7", "external"};
 static const char *const kBeadsSeed[] = {"density", "osc notes", "16ths", "its lane"};
 static const char *const kVoiceName[] = {"kick", "snare", "closed hat", "open hat"};
@@ -52,7 +54,9 @@ CKernel::CKernel (void)
 #endif
 	m_nUiLast (0), m_nLinkLast (0), m_nLinkWait (0), m_nResyncAt (0),
 	m_bPlaying (TRUE),
+	m_nSlot (1),
 	m_nTrack (0),
+	m_nFxFocus (0),
 	m_nDrumVoice (0),
 	m_nExciter (0),
 	m_nScene (0),
@@ -231,7 +235,9 @@ void CKernel::Scene (int nScene)
 {
 	const int n = pyoko_scene_count ();
 	m_nScene = (nScene % n + n) % n;
+	fl_drum_sel (0);			// the scenes set drum machine A
 	pyoko_scene_load (m_nScene);
+	SelectSlot (m_nSlot);
 	m_pSmpName[0] = "demo break"; m_pSmpName[1] = "mallets";
 	for (int l = 0; l < 2; l++)
 	{
@@ -289,7 +295,7 @@ void CKernel::Pattern (int t, int &nSteps, int &nHits, int &nRot)
 		nSteps = (int) fl_smp_get (11); nHits = (int) fl_smp_get (12); nRot = (int) fl_smp_get (13);
 		fl_smp_sel (0);
 	}
-	else if (t == 2)
+	else if (IsDrums (t))
 	{
 		nSteps = (int) fl_drum_get (m_nDrumVoice, 7); nHits = (int) fl_drum_get (m_nDrumVoice, 8);
 		nRot = (int) fl_drum_get (m_nDrumVoice, 9);
@@ -300,7 +306,7 @@ void CKernel::Pattern (int t, int &nSteps, int &nHits, int &nRot)
 	}
 	else
 	{
-		nSteps = (int) fl_trk_get (6, 30); nHits = (int) fl_trk_get (6, 31); nRot = (int) fl_trk_get (6, 32);
+		nSteps = (int) fl_trk_get (t + 1, 30); nHits = (int) fl_trk_get (t + 1, 31); nRot = (int) fl_trk_get (t + 1, 32);
 	}
 }
 
@@ -314,13 +320,13 @@ void CKernel::SetPattern (int t, int nSteps, int nHits, int nRot)
 		fl_smp_set (11, (float) nSteps); fl_smp_set (12, (float) nHits); fl_smp_set (13, (float) nRot);
 		fl_smp_sel (0);
 	}
-	else if (t == 2)
+	else if (IsDrums (t))
 	{
 		fl_drum_set (m_nDrumVoice, 7, (float) nSteps); fl_drum_set (m_nDrumVoice, 8, (float) nHits);
 		fl_drum_set (m_nDrumVoice, 9, (float) nRot);
 	}
 	else if (t == 6) { fl_trk_set (7, 58, (float) nSteps); fl_trk_set (7, 59, (float) nHits); fl_trk_set (7, 60, (float) nRot); }
-	else { fl_trk_set (6, 30, (float) nSteps); fl_trk_set (6, 31, (float) nHits); fl_trk_set (6, 32, (float) nRot); }
+	else { fl_trk_set (t + 1, 30, (float) nSteps); fl_trk_set (t + 1, 31, (float) nHits); fl_trk_set (t + 1, 32, (float) nRot); }
 }
 
 // osc440 keeps its filters in the voice (parameter ids), the others in their track's VCF
@@ -437,7 +443,23 @@ void CKernel::HandleKey (char c)
 		fl_set (7, (float) (sw - 50) / 50.f);
 		break;
 	}
-	case '1': case '2': case '3': case '4': case '5': case '6': case '7': case '8': m_nTrack = c - '1'; nShow = ScreenTrack; break;
+	case '1': case '2': case '3': case '4': case '5': case '6': case '7': case '8': SelectSlot (c - '0'); nShow = ScreenTrack; break;
+	case 'M':			// the track's machine: the next one with a free instance
+	{
+		const int cur = (int) fl_slot_get (m_nSlot, 0);
+		for (int k = 1; k <= 6; k++)
+		{
+			const int want = (cur + k - 1) % 6 + 1;
+			fl_slot_set (m_nSlot, 0, (float) want);
+			if ((int) fl_slot_get (m_nSlot, 0) == want) break;
+		}
+		SelectSlot (m_nSlot);
+		if (!TrackOn (m_nTrack)) SetTrackOn (m_nTrack, true);
+		m_Logger.Write (FromKernel, LogNotice, "Track %d: %s", m_nSlot, kTrackName[m_nTrack]);
+		nShow = ScreenTrack;
+		break;
+	}
+	case '/': case '<': case '>': case 'I': case 'K': FxKey (c); nShow = ScreenTFx; break;
 	case 'c':			// the song's progression
 		fl_wave_cfg (5, (float) (((int) fl_wave_cfg_get (5) + 1) % fl_num_progressions ()));
 		nShow = ScreenTrack;
@@ -487,9 +509,9 @@ void CKernel::HandleKey (char c)
 			m_nStyle[Lane (t)] = (m_nStyle[Lane (t)] + 1) % 3;
 			if (SeqOf (t) == 0) SetSeq (t, 0);
 		}
-		else if (t == 5) fl_trk_set (6, 29, (float) (((int) fl_trk_get (6, 29) + 1) % 4));
+		else if (IsBass (t)) fl_trk_set (t + 1, 29, (float) (((int) fl_trk_get (t + 1, 29) + 1) % 4));
 		else if (t == 6) fl_trk_set (7, 57, (float) (((int) fl_trk_get (7, 57) + 1) % 4));
-		else if (t == 2) fl_drum_set (m_nDrumVoice, 0, fl_drum_get (m_nDrumVoice, 0) > 0.5f ? 0.f : 1.f);
+		else if (IsDrums (t)) fl_drum_set (m_nDrumVoice, 0, fl_drum_get (m_nDrumVoice, 0) > 0.5f ? 0.f : 1.f);
 		else return;
 		nShow = ScreenTrack;
 		break;
@@ -500,7 +522,7 @@ void CKernel::HandleKey (char c)
 			fl_wave_cfg (1, (float) ClampI ((int) fl_wave_cfg_get (1) + (c == 'O' ? 1 : -1), -2, 2));
 			fl_wave_sel (0);
 		}
-		else if (t == 5) fl_trk_set (6, 28, (float) ClampI ((int) fl_trk_get (6, 28) + (c == 'O' ? 1 : -1), -2, 2));
+		else if (IsBass (t)) fl_trk_set (t + 1, 28, (float) ClampI ((int) fl_trk_get (t + 1, 28) + (c == 'O' ? 1 : -1), -2, 2));
 		else if (t == 6) fl_trk_set (7, 56, (float) ClampI ((int) fl_trk_get (7, 56) + (c == 'O' ? 1 : -1), -2, 2));
 		else return;
 		nShow = ScreenTrack;
@@ -536,16 +558,16 @@ void CKernel::HandleKey (char c)
 			fl_smp_set (2, Clamp (fl_smp_get (2) + (c == 'J' ? 1.f : -1.f), -24.f, 24.f));
 			fl_smp_sel (0);
 		}
-		else if (t == 2) fl_drum_set (m_nDrumVoice, 1, Clamp (fl_drum_get (m_nDrumVoice, 1) + (c == 'J' ? 1.f : -1.f), 20.f, 90.f));
+		else if (IsDrums (t)) fl_drum_set (m_nDrumVoice, 1, Clamp (fl_drum_get (m_nDrumVoice, 1) + (c == 'J' ? 1.f : -1.f), 20.f, 90.f));
 		else if (t == 6)		// the modal voice: the exciters' timbres together
 			for (int k = 43; k <= 49; k += 3) fl_trk_set (7, k, Clamp (fl_trk_get (7, k) + (c == 'J' ? 0.05f : -0.05f), 0.f, 1.f));
 		else return;
 		nShow = ScreenTrack;
 		break;
 	case 'a': if (t == 6) { fl_trk_set (7, 41, Clamp (fl_trk_get (7, 41) - 0.05f, 0.f, 1.f)); nShow = ScreenTrack; break; }
-		if (t != 2) return; m_nDrumVoice = (m_nDrumVoice + 1) % 4; nShow = ScreenTrack; break;
+		if (!IsDrums (t)) return; m_nDrumVoice = (m_nDrumVoice + 1) % 4; nShow = ScreenTrack; break;
 	case 'A': if (t == 6) { fl_trk_set (7, 41, Clamp (fl_trk_get (7, 41) + 0.05f, 0.f, 1.f)); nShow = ScreenTrack; break; }
-		if (t != 2) return; fl_drum_set (m_nDrumVoice, 6, fl_drum_get (m_nDrumVoice, 6) > 0.5f ? 0.f : 1.f); nShow = ScreenTrack; break;
+		if (!IsDrums (t)) return; fl_drum_set (m_nDrumVoice, 6, fl_drum_get (m_nDrumVoice, 6) > 0.5f ? 0.f : 1.f); nShow = ScreenTrack; break;
 
 	// FX
 	case 'B': fl_mod_set (3, 0, fl_get (20) > 0.5f ? 0.f : 1.f); nShow = ScreenFx; break;
@@ -569,7 +591,7 @@ void CKernel::HandleKey (char c)
 
 void CKernel::UiState (TUiState &S)
 {
-	S.bPlaying = m_bPlaying; S.nTrack = m_nTrack; S.nDrumVoice = m_nDrumVoice;
+	S.bPlaying = m_bPlaying; S.nTrack = m_nTrack; S.nSlot = m_nSlot; S.nFxFocus = m_nFxFocus; S.nDrumVoice = m_nDrumVoice;
 	S.pScene = pyoko_scene_name (m_nScene);
 	S.pSmpName[0] = m_pSmpName[0]; S.pSmpName[1] = m_pSmpName[1];
 }
@@ -636,16 +658,28 @@ void CKernel::PrintStatus (void)
 	m_Logger.Write (FromKernel, LogNotice, "%s | %s, %.0f BPM, swing %d%%, %s %s %s %s | editing track %d",
 			m_bPlaying ? "playing" : "paused", pyoko_scene_name (m_nScene), (double) fl_get (4),
 			(int) (fl_get (7) * 50.f + 50.5f), fl_chord_name (prog, 0), fl_chord_name (prog, 1),
-			fl_chord_name (prog, 2), fl_chord_name (prog, 3), m_nTrack + 1);
-	for (int t = 0; t < 8; t++)
+			fl_chord_name (prog, 2), fl_chord_name (prog, 3), m_nSlot);
+	for (int s = 1; s <= 8; s++)
 	{
+		const int t = (int) fl_slot_get (s, 1) - 1;
+		if (t < 0) { m_Logger.Write (FromKernel, LogNotice, "%c %d (no machine)", s == m_nSlot ? '>' : ' ', s); continue; }
+		char Fx[96];
+		{
+			const int i1 = (int) fl_slot_get (s, 10) % 6, i2 = (int) fl_slot_get (s, 20) % 6;
+			CString F;
+			F.Format ("FX %s > %s, level %d%%, pan %d, sends %d%% / %d%%", kInsName[i1], kInsName[i2],
+				  (int) (fl_slot_get (s, 2) * 100.f + .5f), (int) (fl_slot_get (s, 3) * 100.f), (int) (fl_slot_get (s, 4) * 100.f + .5f),
+				  (int) (fl_slot_get (s, 5) * 100.f + .5f));
+			strncpy (Fx, (const char *) F, sizeof Fx - 1); Fx[sizeof Fx - 1] = 0;
+		}
+		m_Logger.Write (FromKernel, LogNotice, "    %s", Fx);
 		if (t == 7)
 		{
 			int n, k, r;
 			Pattern (t, n, k, r);
 			static const char *const kQuality[4] = {"dirty tape", "clean tape", "vintage", "digital"};
-			m_Logger.Write (FromKernel, LogNotice, "%c 8 %-9s %-3s on %s, seeds: %s, E(%d,%d)+%d, %s%s, wet %d%%, level %d%%",
-					t == m_nTrack ? '>' : ' ', kTrackName[7], TrackOn (7) ? "on" : "off",
+			m_Logger.Write (FromKernel, LogNotice, "%c %d %-9s %-3s on %s, seeds: %s, E(%d,%d)+%d, %s%s, wet %d%%, level %d%%",
+					s == m_nSlot ? '>' : ' ', s, kTrackName[7], TrackOn (7) ? "on" : "off",
 					kBeadsSrc[(int) fl_mod_get (3, 12) % 9], kBeadsSeed[SeqOf (7) & 3], k, n, r,
 					kQuality[(int) fl_mod_get (3, 10) & 3], fl_mod_get (3, 9) > 0.5f ? ", frozen" : "",
 					(int) (fl_mod_get (3, 7) * 100.f + .5f), (int) (fl_mod_get (3, 13) * 100.f + .5f));
@@ -655,8 +689,8 @@ void CKernel::PrintStatus (void)
 		{
 			int n, k, r;
 			Pattern (t, n, k, r);
-			m_Logger.Write (FromKernel, LogNotice, "%c 7 %-9s %-3s %s, %s, oct %d, bow %d%% blow %d%% strike %d%% | %s | E(%d,%d)+%d",
-					t == m_nTrack ? '>' : ' ', kTrackName[6], TrackOn (6) ? "on" : "off",
+			m_Logger.Write (FromKernel, LogNotice, "%c %d %-9s %-3s %s, %s, oct %d, bow %d%% blow %d%% strike %d%% | %s | E(%d,%d)+%d",
+					s == m_nSlot ? '>' : ' ', s, kTrackName[6], TrackOn (6) ? "on" : "off",
 					kModalModel[(int) fl_trk_get (7, 40) % 3], kModalPattern[(int) fl_trk_get (7, 57) & 3],
 					(int) fl_trk_get (7, 56), (int) (fl_trk_get (7, 42) * 100.f + .5f), (int) (fl_trk_get (7, 44) * 100.f + .5f),
 					(int) (fl_trk_get (7, 47) * 100.f + .5f), kSeqName[SeqOf (6) % 3], k, n, r);
@@ -677,13 +711,17 @@ void CKernel::PrintStatus (void)
 			fl_smp_sel (t == 3); float pitch = fl_smp_get (2); fl_smp_sel (0);
 			Src.Format ("%s, pitch %d st", m_pSmpName[t == 3], (int) pitch);
 		}
-		else if (t == 2) Src.Format ("editing the %s (E(%d,%d)+%d)", kVoiceName[m_nDrumVoice], k, n, r);
-		else Src.Format ("%s, oct %d", kPatternName[(int) fl_trk_get (6, 29) & 3], (int) fl_trk_get (6, 28));
-		m_Logger.Write (FromKernel, LogNotice, "%c %d %-9s %-3s %s | %s%s | VCF %s %.0f / %s %.0f", t == m_nTrack ? '>' : ' ',
-				t + 1, kTrackName[t], TrackOn (t) ? "on" : "off", (const char *) Src, kSeqName[SeqOf (t)],
+		else if (IsDrums (t)) Src.Format ("editing the %s (E(%d,%d)+%d)", kVoiceName[m_nDrumVoice], k, n, r);
+		else Src.Format ("%s, oct %d", kPatternName[(int) fl_trk_get (t + 1, 29) & 3], (int) fl_trk_get (t + 1, 28));
+		m_Logger.Write (FromKernel, LogNotice, "%c %d %-9s %-3s %s | %s%s | VCF %s %.0f / %s %.0f", s == m_nSlot ? '>' : ' ',
+				s, kTrackName[t], TrackOn (t) ? "on" : "off", (const char *) Src, kSeqName[SeqOf (t)],
 				t == 2 ? "" : "", fl_filter_name ((int) Vcf (t, 0)), (double) Vcf (t, 2),
 				fl_filter_name ((int) Vcf (t, 1)), (double) Vcf (t, 3));
 	}
+	m_Logger.Write (FromKernel, LogNotice, "  Sends: reverb size %d%% tone %d%% return %d%% | delay %.2g 16ths, feedback %d%%, return %d%%%s",
+			(int) (fl_send_get (0, 0) * 100.f + .5f), (int) (fl_send_get (0, 1) * 100.f + .5f), (int) (fl_send_get (0, 2) * 100.f + .5f),
+			(double) fl_send_get (1, 0), (int) (fl_send_get (1, 1) * 100.f + .5f), (int) (fl_send_get (1, 3) * 100.f + .5f),
+			fl_send_get (1, 4) > 0.5f ? ", ping-pong" : "");
 	m_Logger.Write (FromKernel, LogNotice, "  FX: Beads %s | Vinyl Sim %s, comp %d (%s), noise %d, wow %d, in %.0f dB, out %.0f dB",
 			fl_get (20) > 0.5f ? "on" : "off", fl_get (30) > 0.5f ? "on" : "off", (int) fl_get (31),
 			fl_get (36) > 0.5f ? "reconstructed" : "firmware", (int) fl_get (32), (int) fl_get (33),
@@ -693,7 +731,7 @@ void CKernel::PrintStatus (void)
 void CKernel::PrintHelp (void)
 {
 	m_Logger.Write (FromKernel, LogNotice,
-		"Keys: space play/pause, l/L scene -/+, t/T tempo, s/S swing, c chords, 1-8 edit track, Tab screen, i status, ? help");
+		"Keys: space play/pause, l/L scene -/+, t/T tempo, s/S swing, c chords, 1-8 edit track, M its machine, Tab screen, i status, ? help");
 	m_Logger.Write (FromKernel, LogNotice,
 		"Track: m on/off, q sequencer (Euclid/Marbles/shift), z/x hits, ,/. steps, v/b rotate, [ ] { } filter models, "
 		"f/F g/G cutoffs, e/E r/R resonances, p series/parallel");
@@ -707,6 +745,48 @@ void CKernel::PrintHelp (void)
 		"Beads (8): [ ] input (mix, tracks 1-7, external), q seeds (density/notes/16ths/lane), f/F time, g/G size, "
 		"e/E density, r/R feedback, { } dry/wet, a/A reverb, j/J pitch, o/O level, p freeze, k quality");
 	m_Logger.Write (FromKernel, LogNotice,
+		"Track FX: I / K insert 1 / 2 type, / the next control (inserts, level, pan, sends, the reverb and delay), < > change it");
+	m_Logger.Write (FromKernel, LogNotice,
 		"FX: B Beads on/off | V Vinyl Sim on/off, h/H comp, u/U noise, d/D wow, ( ) input dB, - = output dB, "
 		"C compressor firmware/reconstructed");
 }
+
+void CKernel::SelectSlot (int nSlot)
+{
+	m_nSlot = nSlot < 1 ? 1 : nSlot > 8 ? 8 : nSlot;
+	const int inst = (int) fl_slot_get (m_nSlot, 1);
+	m_nTrack = inst > 0 ? inst - 1 : 0;
+	fl_drum_sel (m_nTrack == 8 ? 1 : 0);	// the fl_drum_* keys and screens: this track's drum machine
+}
+
+// the track FX: '/' steps through the controls, '<' '>' change the one in focus; I / K the inserts' types
+void CKernel::FxKey (char c)
+{
+	// focus: 0-2 insert 1, 3-5 insert 2, 6 level, 7 pan, 8 / 9 sends, 10-12 the reverb, 13-16 the delay
+	enum { kFocus = 17 };
+	const int s = m_nSlot;
+	if (c == 'I' || c == 'K')
+	{
+		const int key = c == 'I' ? 10 : 20;
+		fl_slot_set (s, key, (float) (((int) fl_slot_get (s, key) + 1) % 6));
+		return;
+	}
+	if (c == '/') { m_nFxFocus = (m_nFxFocus + 1) % kFocus; return; }
+	const float d = c == '>' ? 1.f : -1.f;
+	const int f = m_nFxFocus;
+	if (f < 6) { const int key = (f < 3 ? 11 : 21) + f % 3; fl_slot_set (s, key, Clamp (fl_slot_get (s, key) + 0.05f * d, 0.f, 1.f)); }
+	else if (f == 6) fl_slot_set (s, 2, Clamp (fl_slot_get (s, 2) + 0.05f * d, 0.f, 1.5f));
+	else if (f == 7) fl_slot_set (s, 3, Clamp (fl_slot_get (s, 3) + 0.1f * d, -1.f, 1.f));
+	else if (f < 10) fl_slot_set (s, f - 4, Clamp (fl_slot_get (s, f - 4) + 0.05f * d, 0.f, 1.f));
+	else if (f < 13) fl_send_set (0, f - 10, Clamp (fl_send_get (0, f - 10) + 0.05f * d, 0.f, 1.f));
+	else if (f == 13)
+	{
+		static const float kT[9] = {1.f, 1.5f, 2.f, 3.f, 4.f, 6.f, 8.f, 12.f, 16.f};
+		int i = 0;
+		while (i < 8 && kT[i] < fl_send_get (1, 0) - 0.01f) i++;
+		i = ClampI (i + (int) d, 0, 8);
+		fl_send_set (1, 0, kT[i]);
+	}
+	else fl_send_set (1, f - 13, Clamp (fl_send_get (1, f - 13) + 0.05f * d, 0.f, f == 14 ? 0.95f : 1.f));
+}
+

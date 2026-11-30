@@ -7,12 +7,15 @@
 // the screens (fl_ui.c's numbers); ScreenTrack: the edited track's own (SEQ, SAMPLER, DRUMS, BASS, MODAL or BEADS)
 enum TPyokoScreen { ScreenTrack = -1, ScreenVinyl = 3, ScreenFilter = 7, ScreenSeq = 8, ScreenSampler = 13,
 		    ScreenFx = 14, ScreenDrums = 16, ScreenBass = 17, ScreenModal = 18,
-		    ScreenBeads = 11 };
+		    ScreenBeads = 11, ScreenTFx = 19 };
 
 struct TUiState
 {
 	bool bPlaying;
-	int nTrack;			// 0..7: tracks 1 osc440, 2 sampler, 3 drums, 4 sampler 2, 5 osc440 2, 6 bass, 7 modal, 8 Beads
+	int nSlot;			// 1..8: the track (slot) the keys edit
+	int nTrack;			// 0..9: the machine instance it plays: osc440, sampler, drums, sampler 2, osc440 2, bass,
+					// modal, Beads, drums 2, bass 2
+	int nFxFocus;			// the track FX control the keys change (kernel.cpp's FxKey)
 	int nDrumVoice;			// 0 kick, 1 snare, 2 closed hat, 3 open hat
 	const char *pScene;		// the scene loaded last
 	const char *pSmpName[2];	// what each sampler holds

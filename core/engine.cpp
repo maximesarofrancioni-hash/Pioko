@@ -17,6 +17,7 @@
 #include "mods/mods.h"
 #include "synth/sst_filter.h"
 #include "fx/vinyl.h"
+#include "fx/trackfx.h"
 #include "config/audio_config.h"
 #include <cmath>
 static constexpr int kBlock = FL_BLOCK;   // frames per fl_render()
@@ -51,8 +52,13 @@ static void ResetTrack(SmpTrack &t)
     t.parallel = false; t.drive = 1.f; t.envAmt = 0.f; t.envMs = 200.f; t.env = 0.f; t.lastTrig = 0; t.on = true; t.level = 1.f;
     t.f[0].reset(); t.f[1].reset();
 }
-static Drums drums;
-static MonoBass bass;
+static Drums drums, drums2;
+static MonoBass bass, bass2;
+static SmpTrack drumTrk2, bassTrk2;    // the second drum machine's and bass's VCFs
+struct DrumInst { Drums *d; SmpTrack *t; int id; };
+struct BassInst { MonoBass *b; SmpTrack *t; int id; };
+static const DrumInst kDrumInst[2] = {{&drums, &drumTrk, 3}, {&drums2, &drumTrk2, 9}};
+static const BassInst kBassInst[2] = {{&bass, &bassTrk, 6}, {&bass2, &bassTrk2, 10}};
 static ModalTrack modal;              // track 7: its own on / level / sequencer; no VCF (Elements has its own)
 static int waveSel = 0, smpSel = 0;    // the instance the fl_wave_* / fl_smp_* calls address
 static float smpInfo[32];
@@ -67,9 +73,9 @@ static mods::Shift shiftReg;
 static mods::MarblesState marbles;
 static mods::TidesState tides;
 static mods::BeadsState beads;
-// track 8, Beads: its input (0 the mix, 1-7 that track, 8 external), its output level (not on the mix: there it
+// Beads: its input (0 the mix, 1-8 that slot, 9 external), its output level (not on the mix: there it
 // replaces the mix, as before), its Euclidean lane (seed mode 3: its hits seed grains)
-enum { kBeadsMix = 0, kBeadsExt = 8 };
+enum { kBeadsMix = 0, kBeadsExt = 9 };
 static struct { int src = kBeadsMix; float level = 1.f; int steps = 16, hits = 4, rot = 0; } bdt;
 static float inL[kBlock], inR[kBlock];       // the external input, filled by the platform before fl_render
 static float srcL[kBlock], srcR[kBlock];     // the track Beads takes, kept out of the mix
@@ -87,6 +93,21 @@ static unsigned lastNoteOns = 0;
 static float applied[16];          // Tides offset applied per destination last block
 static float outL[kBlock], outR[kBlock];
 
+// ---- machine instances and the eight track slots (a Tonverk's tracks): each slot plays one instance, through its
+// two inserts, its level and pan, into the mix and the two sends. Instances (fl_trk_set's / the page's numbering):
+//   1 osc440 A  2 sampler A  3 drums A  4 sampler B  5 osc440 B  6 bass A  7 modal  8 Beads  9 drums B  10 bass B
+// An instance no slot holds is not sequenced or rendered (it keeps its settings). By default slot n holds instance n.
+enum Machine { kNone, kMOsc, kMSmp, kMDrums, kMBass, kMModal, kMBeads, kMachines };
+static const int kInstKind[11] = {kNone, kMOsc, kMSmp, kMDrums, kMSmp, kMOsc, kMBass, kMModal, kMBeads, kMDrums, kMBass};
+static const int kNumInst = 10, kNumSlots = 8;
+struct Slot { int inst = 0; float level = 1.f, pan = 0.f, send[2] = {0.f, 0.f}; Insert ins[2]; };
+static Slot slots[kNumSlots + 1];      // 1..8
+static int instSlot[kNumInst + 1];     // the slot holding each instance (0: none)
+static void SlotMap() { for (int i = 0; i <= kNumInst; ++i) instSlot[i] = 0; for (int s = 1; s <= kNumSlots; ++s) if (slots[s].inst) instSlot[slots[s].inst] = s; }
+static inline bool Live(int inst) { return instSlot[inst] != 0; }
+static SendFx sendFx;
+static float sendL[2][kBlock], sendR[2][kBlock];
+
 #define API extern "C" __attribute__((used, visibility("default")))   // exported from the WebAssembly build
 
 API void fl_init(float sr)
@@ -101,9 +122,12 @@ API void fl_init(float sr)
     for (float &a : applied) a = 0.f;
     smp = Sampler(); smp2 = Sampler();
     wave2.mute = true; wave2Quiet = ~0u; g_progression = 0;
-    drums.Init(sr); bass = MonoBass(); bass.Init(sr); modal.Init(sr);
-    ResetTrack(trk); ResetTrack(trk2); ResetTrack(drumTrk); ResetTrack(bassTrk);
-    drumTrk.on = false; bassTrk.on = false;
+    drums.Init(sr, 0); drums2.Init(sr, 1); bass = MonoBass(); bass.Init(sr); bass2 = MonoBass(); bass2.Init(sr); modal.Init(sr);
+    for (int s = 1; s <= kNumSlots; ++s) { Slot &k = slots[s]; k.inst = s; k.level = 1.f; k.pan = 0.f; k.send[0] = k.send[1] = 0.f; k.ins[0].SetType(0); k.ins[1].SetType(0); }
+    SlotMap();
+    sendFx.Init(sr);
+    ResetTrack(trk); ResetTrack(trk2); ResetTrack(drumTrk); ResetTrack(bassTrk); ResetTrack(drumTrk2); ResetTrack(bassTrk2);
+    drumTrk.on = false; bassTrk.on = false; drumTrk2.on = false; bassTrk2.on = false;
     mods::MarblesInit(sr / kBlock);
     mods::TidesInit();
     mods::BeadsInit();
@@ -180,46 +204,49 @@ API void fl_render()
         lastStep = st; lastBar = bar;
         double sp16 = sampleRate * 60.0 / clk.bpm / 4.0;
         int step = (st + 15) % 16;
-        wave.Tick(step, bar, sp16);
+        if (Live(1)) wave.Tick(step, bar, sp16);
         smp.external = trk.seq != 0;
-        smp.Tick(step, bar, sp16);
+        if (Live(2)) smp.Tick(step, bar, sp16);
         // the new tracks, on their own lanes
-        if (!wave2.mute) wave2.Tick(step, bar, sp16);
+        if (!wave2.mute && Live(5)) wave2.Tick(step, bar, sp16);
         smp2.external = trk2.seq != 0;
-        smp2.Tick(step, bar, sp16);
-        if (drumTrk.on && drumTrk.seq == 0) drums.Tick(step);
-        if (bassTrk.on && bassTrk.seq == 0) bass.Tick(step, bar, sp16);
-        if (modal.on && modal.seq == 0) modal.Tick(step, bar, sp16);
-        const bool shiftNew = (!wave2.mute && wave2.mode == WaveLane::kShift) || (smp2.on && trk2.seq == 2) ||
-                              (drumTrk.on && drumTrk.seq == 2) || (bassTrk.on && bassTrk.seq == 2) ||
-                              (modal.on && modal.seq == 2);
-        if (wave.mode == WaveLane::kShift || trk.seq == 2 || shiftNew)
+        if (Live(4)) smp2.Tick(step, bar, sp16);
+        for (const DrumInst &D : kDrumInst) if (Live(D.id) && D.t->on && D.t->seq == 0) D.d->Tick(step);
+        for (const BassInst &B : kBassInst) if (Live(B.id) && B.t->on && B.t->seq == 0) B.b->Tick(step, bar, sp16);
+        if (Live(7) && modal.on && modal.seq == 0) modal.Tick(step, bar, sp16);
+        bool shiftNew = (!wave2.mute && Live(5) && wave2.mode == WaveLane::kShift) || (smp2.on && Live(4) && trk2.seq == 2) ||
+                        (Live(7) && modal.on && modal.seq == 2);
+        for (const DrumInst &D : kDrumInst) shiftNew = shiftNew || (Live(D.id) && D.t->on && D.t->seq == 2);
+        for (const BassInst &B : kBassInst) shiftNew = shiftNew || (Live(B.id) && B.t->on && B.t->seq == 2);
+        if ((Live(1) && wave.mode == WaveLane::kShift) || (Live(2) && trk.seq == 2) || shiftNew)
         {
             // the register advances on every 16th (once, whichever tracks it plays); the gate mode decides which
             // steps play: each track's Euclidean hits, bit 0, or every 16th
             bool bit0 = false;
             int n = shiftReg.Step(bit0);
-            if (wave.mode == WaveLane::kShift && (shiftReg.gateMode == 0 ? wave.Hit(step) : (shiftReg.gateMode == 1 ? bit0 : true)))
+            if (Live(1) && wave.mode == WaveLane::kShift && (shiftReg.gateMode == 0 ? wave.Hit(step) : (shiftReg.gateMode == 1 ? bit0 : true)))
                 wave.ExternalNote(45 + 12 * wave.octave + n - 12, step % 4 == 0 ? 0.95f : 0.8f, wave.gate * sp16);
-            if (trk.seq == 2 && smp.on && (shiftReg.gateMode == 0 ? smp.Hit(step) : (shiftReg.gateMode == 1 ? bit0 : true)))
+            if (Live(2) && trk.seq == 2 && smp.on && (shiftReg.gateMode == 0 ? smp.Hit(step) : (shiftReg.gateMode == 1 ? bit0 : true)))
                 smp.Trigger((shiftReg.reg & 0xff) * smp.NumSlices() / 256);   // the register's low byte picks the slice
             if (shiftNew)
             {
                 auto gate = [&](bool hit) { return shiftReg.gateMode == 0 ? hit : (shiftReg.gateMode == 1 ? bit0 : true); };
-                if (!wave2.mute && wave2.mode == WaveLane::kShift && gate(wave2.Hit(step)))
+                if (!wave2.mute && Live(5) && wave2.mode == WaveLane::kShift && gate(wave2.Hit(step)))
                     wave2.ExternalNote(45 + 12 * wave2.octave + n - 12, step % 4 == 0 ? 0.95f : 0.8f, wave2.gate * sp16);
-                if (smp2.on && trk2.seq == 2 && gate(smp2.Hit(step)))
+                if (Live(4) && smp2.on && trk2.seq == 2 && gate(smp2.Hit(step)))
                     smp2.Trigger(((shiftReg.reg >> 8) & 0xff) * smp2.NumSlices() / 256);   // the next byte for this one
-                if (drumTrk.on && drumTrk.seq == 2)     // the register's bits: kick bit 0, snare 3, hats 1 and 6
-                {
-                    static const int kBit[Drums::kVoices] = {0, 3, 1, 6};
-                    for (int v = 0; v < Drums::kVoices; ++v)
-                        if (drums.v[v].on && (shiftReg.reg >> kBit[v] & 1) && (shiftReg.gateMode != 0 || drums.Hit(v, step)))
-                            drums.Trigger(v, step % 4 == 0 ? 0.9f : 0.6f);
-                }
-                if (bassTrk.on && bassTrk.seq == 2 && gate(bass.Hit(step)))
-                    bass.Note(33 + 12 * bass.octave + n, step % 4 == 0 ? 1.f : 0.8f, bass.gate * sp16);
-                if (modal.on && modal.seq == 2 && gate(modal.Hit(step)))
+                for (const DrumInst &D : kDrumInst)
+                    if (Live(D.id) && D.t->on && D.t->seq == 2)     // the register's bits: kick bit 0, snare 3, hats 1 and 6
+                    {
+                        static const int kBit[Drums::kVoices] = {0, 3, 1, 6};
+                        for (int v = 0; v < Drums::kVoices; ++v)
+                            if (D.d->v[v].on && (shiftReg.reg >> kBit[v] & 1) && (shiftReg.gateMode != 0 || D.d->Hit(v, step)))
+                                D.d->Trigger(v, step % 4 == 0 ? 0.9f : 0.6f);
+                    }
+                for (const BassInst &B : kBassInst)
+                    if (Live(B.id) && B.t->on && B.t->seq == 2 && gate(B.b->Hit(step)))
+                        B.b->Note(33 + 12 * B.b->octave + n, step % 4 == 0 ? 1.f : 0.8f, B.b->gate * sp16);
+                if (Live(7) && modal.on && modal.seq == 2 && gate(modal.Hit(step)))
                     modal.Note(57 + 12 * modal.octave + n - 12, step % 4 == 0 ? 0.9f : 0.7f, modal.gate * sp16);
             }
         }
@@ -228,7 +255,7 @@ API void fl_render()
     }
     // Marbles, every block, clocked by the 16ths
     mods::MarblesStep(marbles, tick);
-    if (wave.mode == WaveLane::kMarbles)
+    if (Live(1) && wave.mode == WaveLane::kMarbles)
     {
         double sp16 = sampleRate * 60.0 / clk.bpm / 4.0;
         for (int c = 0; c < 3; c += 2)          // t1 plays X1, t3 plays X3
@@ -242,29 +269,32 @@ API void fl_render()
         float u = (marbles.x[c] - kLo[r]) / (kHi[r] - kLo[r]);
         return u < 0.f ? 0.f : (u > 0.999f ? 0.999f : u);
     };
-    if (trk.seq == 1 && smp.on && marbles.rise[1])          // t2 plays the sampler, X2 picks the slice
+    if (Live(2) && trk.seq == 1 && smp.on && marbles.rise[1])          // t2 plays the sampler, X2 picks the slice
         smp.Trigger((int)(unitX(1) * smp.NumSlices()));
     // the new tracks: osc440 2 on t3 / X3, sampler 2 on t3 (X3 the slice), the bass on t1 / X1, the drums on all three
     {
         double sp16 = sampleRate * 60.0 / clk.bpm / 4.0;
-        if (!wave2.mute && wave2.mode == WaveLane::kMarbles && marbles.rise[2])
+        if (!wave2.mute && Live(5) && wave2.mode == WaveLane::kMarbles && marbles.rise[2])
             wave2.ExternalNote(45 + 12 * wave2.octave + (int)std::lround(marbles.x[2] * 12.f), 0.8f, wave2.gate * sp16);
-        if (trk2.seq == 1 && smp2.on && marbles.rise[2])
+        if (Live(4) && trk2.seq == 1 && smp2.on && marbles.rise[2])
             smp2.Trigger((int)(unitX(2) * smp2.NumSlices()));
-        if (bassTrk.on && bassTrk.seq == 1 && marbles.rise[0])
-            bass.Note(33 + 12 * bass.octave + (int)std::lround(marbles.x[0] * 12.f), 0.9f, bass.gate * sp16);
-        if (modal.on && modal.seq == 1 && marbles.rise[1])     // the modal voice on t2 / X2
+        for (const BassInst &B : kBassInst)
+            if (Live(B.id) && B.t->on && B.t->seq == 1 && marbles.rise[0])
+                B.b->Note(33 + 12 * B.b->octave + (int)std::lround(marbles.x[0] * 12.f), 0.9f, B.b->gate * sp16);
+        if (Live(7) && modal.on && modal.seq == 1 && marbles.rise[1])     // the modal voice on t2 / X2
             modal.Note(57 + 12 * modal.octave + (int)std::lround(marbles.x[1] * 12.f), 0.8f, modal.gate * sp16);
-        if (drumTrk.on && drumTrk.seq == 1)
-        {
-            if (marbles.rise[0] && drums.v[Drums::kKick].on) drums.Trigger(Drums::kKick, 0.9f);
-            if (marbles.rise[1] && drums.v[Drums::kSnare].on) drums.Trigger(Drums::kSnare, 0.7f);
-            if (marbles.rise[2])                // X3 high: the open hat
+        for (const DrumInst &D : kDrumInst)
+            if (Live(D.id) && D.t->on && D.t->seq == 1)
             {
-                int h = unitX(2) > 0.75f ? Drums::kOpen : Drums::kClosed;
-                if (drums.v[h].on) drums.Trigger(h, 0.6f);
+                Drums &dr = *D.d;
+                if (marbles.rise[0] && dr.v[Drums::kKick].on) dr.Trigger(Drums::kKick, 0.9f);
+                if (marbles.rise[1] && dr.v[Drums::kSnare].on) dr.Trigger(Drums::kSnare, 0.7f);
+                if (marbles.rise[2])                // X3 high: the open hat
+                {
+                    int h = unitX(2) > 0.75f ? Drums::kOpen : Drums::kClosed;
+                    if (dr.v[h].on) dr.Trigger(h, 0.6f);
+                }
             }
-        }
     }
     // Tides, every block: the wave lane's notes are its gate (for AD / AR)
     mods::TidesStep(tides, sampleRate / kBlock, wave.notesHeld > 0);
@@ -276,66 +306,71 @@ API void fl_render()
         if (kDest[d].id >= 0 && std::fabs(sum[d] - applied[d]) > 1e-4f)
             wave.ModParam((uint16_t)kDest[d].id, sum[d]);
     for (int d = 0; d < kNumDest; ++d) applied[d] = sum[d];
-    // a track Beads takes plays into srcL / srcR instead of the mix
-    const bool beadsTrack = beads.on && bdt.src >= 1 && bdt.src <= 7;
-    if (beadsTrack) for (int i = 0; i < kBlock; ++i) srcL[i] = srcR[i] = 0.f;
-    auto dL = [&](int t) { return beadsTrack && bdt.src == t ? srcL : outL; };
-    auto dR = [&](int t) { return beadsTrack && bdt.src == t ? srcR : outR; };
+    // ---- the slots: each instance renders into its own buffer, then its slot's inserts, level and pan; into the mix
+    // and the sends, or (the slot Beads takes) into Beads alone. Samplers render last, each resampling the mix so far.
+    for (int k = 0; k < 2; ++k) for (int i = 0; i < kBlock; ++i) sendL[k][i] = sendR[k][i] = 0.f;
+    const int beadsSlot = Live(8) && beads.on && bdt.src >= 1 && bdt.src <= kNumSlots && bdt.src != instSlot[8] ? bdt.src : 0;
+    if (beadsSlot) for (int i = 0; i < kBlock; ++i) srcL[i] = srcR[i] = 0.f;
+    static float bufL[kBlock], bufR[kBlock], mono[kBlock];
+    // a slot's chain on its instance's block (l, r), then into the mix / sends / Beads
+    auto chain = [&](int s, float *l, float *r, float extra) {
+        Slot &k = slots[s];
+        for (Insert &in : k.ins) if (in.type) in.Process(l, r, kBlock, sampleRate);
+        const float g = k.level * extra, gl = g * (k.pan > 0.f ? 1.f - k.pan : 1.f), gr = g * (k.pan < 0.f ? 1.f + k.pan : 1.f);
+        if (s == beadsSlot) { for (int i = 0; i < kBlock; ++i) { srcL[i] += l[i] * gl; srcR[i] += r[i] * gr; } return; }
+        for (int i = 0; i < kBlock; ++i) { l[i] *= gl; r[i] *= gr; outL[i] += l[i]; outR[i] += r[i]; }
+        for (int j = 0; j < 2; ++j)
+            if (k.send[j] > 0.f)
+                for (int i = 0; i < kBlock; ++i) { sendL[j][i] += l[i] * k.send[j]; sendR[j][i] += r[i] * k.send[j]; }
+    };
+    auto zero = [&]() { for (int i = 0; i < kBlock; ++i) bufL[i] = bufR[i] = 0.f; };
+    // osc440 A (its own buffer: the page's spectrum reads it)
     for (int i = 0; i < kBlock; ++i) waveL[i] = waveR[i] = 0.f;
-    wave.Render(waveL, waveR, kBlock);
-    {
-        float *l = dL(1), *r = dR(1);
-        for (int i = 0; i < kBlock; ++i) { l[i] += waveL[i]; r[i] += waveR[i]; }
-    }
-    // track 5, the second osc440 (rendered while it plays, and for 4 s of tails after it is muted)
+    if (Live(1)) { wave.Render(waveL, waveR, kBlock); chain(instSlot[1], waveL, waveR, 1.f); }
+    // osc440 B (rendered while it plays, and for 4 s of tails after it is muted)
     if (!wave2.mute) wave2Quiet = 0;
     else if (wave2Quiet != ~0u) ++wave2Quiet;
-    if (wave2Quiet < (unsigned)(4.f * sampleRate / kBlock))
-        wave2.Render(dL(5), dR(5), kBlock);
-    // track 3, the drums, and track 6, the bass: mono -> VCF -> level
-    static float mono[kBlock];
-    if (drumTrk.on)
+    if (Live(5) && wave2Quiet < (unsigned)(4.f * sampleRate / kBlock)) { zero(); wave2.Render(bufL, bufR, kBlock); chain(instSlot[5], bufL, bufR, 1.f); }
+    // the drum machines and the basses: mono -> VCF -> level
+    for (const DrumInst &D : kDrumInst)
+        if (Live(D.id) && D.t->on)
+        {
+            for (int i = 0; i < kBlock; ++i) mono[i] = 0.f;
+            D.d->Render(mono, kBlock);
+            RunVcf(*D.t, mono, D.d->AllTriggers());
+            for (int i = 0; i < kBlock; ++i) bufL[i] = bufR[i] = mono[i] * D.t->level;
+            chain(instSlot[D.id], bufL, bufR, 1.f);
+        }
+    for (const BassInst &B : kBassInst)
+        if (Live(B.id) && B.t->on)
+        {
+            for (int i = 0; i < kBlock; ++i) mono[i] = 0.f;
+            B.b->Render(mono, kBlock);
+            RunVcf(*B.t, mono, B.b->Triggers());
+            for (int i = 0; i < kBlock; ++i) bufL[i] = bufR[i] = mono[i] * B.t->level;
+            chain(instSlot[B.id], bufL, bufR, 1.f);
+        }
+    // the modal voice (while a note is held and until its tail has died away)
+    if (Live(7) && modal.Awake()) { zero(); modal.Render(bufL, bufR, kBlock); chain(instSlot[7], bufL, bufR, 1.f); }
+    // the samplers: sampler B, then A, each resampling the mix so far, then playing (sample -> VCF -> AMP)
+    struct SmpInst { Sampler *s; SmpTrack *t; int id; };
+    const SmpInst kSmp[2] = {{&smp2, &trk2, 4}, {&smp, &trk, 2}};
+    for (const SmpInst &S : kSmp)
     {
-        for (int i = 0; i < kBlock; ++i) mono[i] = 0.f;
-        drums.Render(mono, kBlock);
-        RunVcf(drumTrk, mono, drums.AllTriggers());
-        float *l = dL(3), *r = dR(3);
-        for (int i = 0; i < kBlock; ++i) { l[i] += mono[i] * drumTrk.level; r[i] += mono[i] * drumTrk.level; }
+        if (!Live(S.id)) continue;
+        S.s->Capture(outL, outR, kBlock);
+        Sampler &q = *S.s;
+        if (S.id == 2 || q.on || q.VoicePos(0) >= 0.f || q.VoicePos(1) >= 0.f || q.VoicePos(2) >= 0.f || q.VoicePos(3) >= 0.f)
+        {
+            zero();
+            q.Render(bufL, bufR, kBlock);
+            RunVcf(*S.t, bufL, q.Triggers());
+            for (int i = 0; i < kBlock; ++i) bufR[i] = bufL[i];
+            chain(instSlot[S.id], bufL, bufR, 1.f);
+        }
     }
-    if (bassTrk.on)
-    {
-        for (int i = 0; i < kBlock; ++i) mono[i] = 0.f;
-        bass.Render(mono, kBlock);
-        RunVcf(bassTrk, mono, bass.Triggers());
-        float *l = dL(6), *r = dR(6);
-        for (int i = 0; i < kBlock; ++i) { l[i] += mono[i] * bassTrk.level; r[i] += mono[i] * bassTrk.level; }
-    }
-    // track 7, the modal voice: stereo, rendered while a note is held and until its tail has died away
-    modal.Render(dL(7), dR(7), kBlock);
-    // track 4, the second sampler: resamples the mix so far, then plays into it
-    smp2.Capture(outL, outR, kBlock);
-    if (smp2.on || smp2.VoicePos(0) >= 0.f || smp2.VoicePos(1) >= 0.f || smp2.VoicePos(2) >= 0.f || smp2.VoicePos(3) >= 0.f)
-    {
-        static float sL[kBlock], sR[kBlock];
-        for (int i = 0; i < kBlock; ++i) sL[i] = sR[i] = 0.f;
-        smp2.Render(sL, sR, kBlock);
-        RunVcf(trk2, sL, smp2.Triggers());
-        float *l = dL(4), *r = dR(4);
-        for (int i = 0; i < kBlock; ++i) { l[i] += sL[i]; r[i] += sL[i]; }
-    }
-    // track 2, the sampler: resamples the mix, then plays into it (before Beads and the Vinyl Sim)
-    smp.Capture(outL, outR, kBlock);
-    {
-        // sample (with its attack / decay, the AMP) -> VCF -> into the mix
-        static float sL[kBlock], sR[kBlock];
-        for (int i = 0; i < kBlock; ++i) sL[i] = sR[i] = 0.f;
-        smp.Render(sL, sR, kBlock);
-        RunVcf(trk, sL, smp.Triggers());
-        float *l = dL(2), *r = dR(2);
-        for (int i = 0; i < kBlock; ++i) { l[i] += sL[i]; r[i] += sL[i]; }
-    }
-    // track 8, Beads: on the mix in place (before the Vinyl Sim), or on its track / the external input, into the mix
-    if (beads.on)
+    // Beads: on the mix in place (its slot's inserts after it), or on a slot / the external input, through its slot
+    if (Live(8) && beads.on)
     {
         mods::BeadsState b = beads;
         auto cl = [](float v) { return v < 0.f ? 0.f : (v > 1.f ? 1.f : v); };
@@ -343,16 +378,23 @@ API void fl_render()
         b.pitch = std::fmax(-24.f, std::fmin(24.f, b.pitch + sum[11])); b.density = cl(b.density + sum[12]);
         // seeds: 1 osc440's notes, 2 every 16th, 3 its own lane's hits
         bool seed = beads.seed == 1 ? wave.noteOns != lastNoteOns : beads.seed == 2 ? tick : beads.seed == 3 ? beadsLane : false;
-        if (bdt.src == kBeadsMix) mods::BeadsProcess(b, outL, outR, kBlock, seed);
+        const int s = instSlot[8];
+        if (bdt.src == kBeadsMix)
+        {
+            mods::BeadsProcess(b, outL, outR, kBlock, seed);
+            for (Insert &in : slots[s].ins) if (in.type) in.Process(outL, outR, kBlock, sampleRate);
+        }
         else
         {
-            float *l = srcL, *r = srcR;
             if (bdt.src == kBeadsExt) for (int i = 0; i < kBlock; ++i) { srcL[i] = inL[i]; srcR[i] = inR[i]; }
-            mods::BeadsProcess(b, l, r, kBlock, seed);
-            for (int i = 0; i < kBlock; ++i) { outL[i] += l[i] * bdt.level; outR[i] += r[i] * bdt.level; }
+            else if (!beadsSlot) for (int i = 0; i < kBlock; ++i) srcL[i] = srcR[i] = 0.f;   // its own slot / none
+            mods::BeadsProcess(b, srcL, srcR, kBlock, seed);
+            chain(s, srcL, srcR, bdt.level);
         }
         beads.inLevel = b.inLevel; beads.outLevel = b.outLevel;
     }
+    // the sends' returns
+    sendFx.Process(sendL[0], sendR[0], sendL[1], sendR[1], outL, outR, kBlock, clk.bpm);
     lastNoteOns = wave.noteOns;
     for (int i = 0; i < kBlock; ++i)   // soft limit above 0.8 so the sum stays inside +-1
     {
@@ -457,8 +499,8 @@ API float *fl_wright() { return waveR; }
 // ---- shift register, Marbles, Tides, Beads
 // group: 0 shift, 1 marbles, 2 tides, 3 beads, 4 tides routing (key = output, value = dest), 5 tides amount
 // Beads (track 8): 0 on, 1 time, 2 size, 3 shape, 4 pitch, 5 density, 6 feedback, 7 dry / wet, 8 reverb, 9 freeze,
-// 10 quality, 11 seeds (0 none, 1 osc440's notes, 2 every 16th, 3 its lane), 12 input (0 the mix, 1-7 a track,
-// 8 external), 13 its level into the mix (not on the mix), 14 steps, 15 hits, 16 rotate
+// 10 quality, 11 seeds (0 none, 1 osc440's notes, 2 every 16th, 3 its lane), 12 input (0 the mix, 1-8 a slot,
+// 9 external), 13 its level into the mix (not on the mix), 14 steps, 15 hits, 16 rotate
 API void fl_mod_set(int group, int key, float v)
 {
     switch (group)
@@ -484,7 +526,7 @@ API void fl_mod_set(int group, int key, float v)
                        case 3: beads.shape = v; break; case 4: beads.pitch = v; break; case 5: beads.density = v; break;
                        case 6: beads.feedback = v; break; case 7: beads.dryWet = v; break; case 8: beads.reverb = v; break;
                        case 9: beads.freeze = v > 0.5f; break; case 10: beads.quality = (int)v; break; case 11: beads.seed = (int)v; break;
-                       case 12: bdt.src = (int)v < 0 || (int)v > 8 ? 0 : (int)v; break; case 13: bdt.level = v; break;
+                       case 12: bdt.src = (int)v < 0 || (int)v > 9 ? 0 : (int)v; break; case 13: bdt.level = v; break;
                        case 14: bdt.steps = (int)v; break; case 15: bdt.hits = (int)v; break; case 16: bdt.rot = (int)v; break; }
         break;
     case 4: if (key >= 0 && key < 4) tides.dest[key] = (int)v; break;
@@ -598,10 +640,13 @@ API uint8_t *fl_smp_overview(int cols) { if (cols > 256) cols = 256; S().Overvie
 // ---- the drum track (3) and the mono bass (6)
 // drum voice 0 kick, 1 snare, 2 closed hat, 3 open hat; keys: 0 model, 1 note, 2 tone, 3 decay, 4 extra, 5 level,
 // 6 on, 7 steps, 8 hits, 9 rotate
+static int drumSel = 0;                // the drum machine fl_drum_* address (0 A, instance 3; 1 B, instance 9)
+static Drums &DR() { return drumSel ? drums2 : drums; }
+API void fl_drum_sel(int i) { drumSel = i ? 1 : 0; }
 API void fl_drum_set(int voice, int key, float v)
 {
     if (voice < 0 || voice >= Drums::kVoices) return;
-    Drums::Voice &d = drums.v[voice];
+    Drums::Voice &d = DR().v[voice];
     switch (key)
     {
     case 0: d.model = (int)v; break; case 1: d.note = v; break; case 2: d.tone = v; break; case 3: d.decay = v; break;
@@ -612,19 +657,20 @@ API void fl_drum_set(int voice, int key, float v)
 API float fl_drum_get(int voice, int key)
 {
     if (voice < 0 || voice >= Drums::kVoices) return 0.f;
-    const Drums::Voice &d = drums.v[voice];
+    const Drums::Voice &d = DR().v[voice];
     const float k[10] = {(float)d.model, d.note, d.tone, d.decay, d.extra, d.level, d.on ? 1.f : 0.f, (float)d.steps,
                          (float)d.hits, (float)d.rot};
     return key >= 0 && key < 10 ? k[key] : 0.f;
 }
-API void fl_drum_trigger(int voice) { drums.Trigger(voice, 0.8f); }
+API void fl_drum_trigger(int voice) { DR().Trigger(voice, 0.8f); }
 
 // tracks with a VCF: 2 the sampler, 3 the drums, 4 the second sampler, 6 the bass. Keys: 0 on, 1 level (linear),
 // 2 sequencer (0 its Euclid, 1 Marbles, 2 shift register), 10 / 11 filter models, 12 / 13 cutoffs (MIDI notes),
 // 14 / 15 resonances, 16 parallel, 17 drive, 18 filter envelope (semitones), 19 its decay (ms).
 // The bass: 20 wave, 21 sub, 22 glide ms, 23 attack ms, 24 decay ms, 25 sustain, 26 release ms, 27 gate (16ths),
 // 28 octave, 29 pattern (0 root, 1 octaves, 2 root-fifth, 3 arp), 30 steps, 31 hits, 32 rotate.
-static SmpTrack *TrackOf(int t) { return t == 2 ? &trk : t == 3 ? &drumTrk : t == 4 ? &trk2 : t == 6 ? &bassTrk : nullptr; }
+// 9 the second drum machine and 10 the second bass: as 3 and 6.
+static SmpTrack *TrackOf(int t) { return t == 2 ? &trk : t == 3 ? &drumTrk : t == 4 ? &trk2 : t == 6 ? &bassTrk : t == 9 ? &drumTrk2 : t == 10 ? &bassTrk2 : nullptr; }
 // Track 7, the modal voice: 0 on, 1 level, 2 sequencer; Elements: 40 model (0 modal, 1 string, 2 strings),
 // 41 contour, 42 bow, 43 bow timbre, 44 blow, 45 flow, 46 blow timbre, 47 strike, 48 mallet, 49 strike timbre,
 // 50 geometry, 51 brightness, 52 damping, 53 position, 54 space (all 0..1); 55 gate (16ths), 56 octave,
@@ -669,7 +715,8 @@ API void fl_trk_set(int t, int key, float v)
     case 18: k.envAmt = v; break;
     case 19: k.envMs = v < 1.f ? 1.f : v; break;
     }
-    if (t == 6)
+    MonoBass &bass = t == 10 ? bass2 : ::bass;
+    if (t == 6 || t == 10)
         switch (key)
         {
         case 20: bass.wave = v; break; case 21: bass.sub = v; break; case 22: bass.glideMs = v; break;
@@ -707,7 +754,8 @@ API float fl_trk_get(int t, int key)
     case 18: return k.envAmt;
     case 19: return k.envMs;
     }
-    if (t == 6)
+    const MonoBass &bass = t == 10 ? bass2 : ::bass;
+    if (t == 6 || t == 10)
     {
         const float b[13] = {bass.wave, bass.sub, bass.glideMs, bass.attackMs, bass.decayMs, bass.sustain, bass.releaseMs,
                              bass.gate, (float)bass.octave, (float)bass.pattern, (float)bass.steps, (float)bass.hits,
@@ -719,7 +767,8 @@ API float fl_trk_get(int t, int key)
 // live state for the page and the display: [0..3] drum voice triggers, [4] bass triggers, [5] the bass's note
 // (-1 none), [6] 1 while it sounds, [7] track 5's held notes, [8] track 5's chord, [9] the second sampler's
 // triggers, [10] its last slice, [11] the progression, [12] the modal voice's triggers, [13] its note (-1 none),
-// [14] 1 while it renders, [15] its exciter meter, [16] its resonator meter
+// [14] 1 while it renders, [15] its exciter meter, [16] its resonator meter, [17..20] the second drum machine's
+// voice triggers, [21] the second bass's triggers, [22] its note, [23] 1 while it sounds
 static float trkInfo[24];
 API float *fl_trk_info()
 {
@@ -729,8 +778,73 @@ API float *fl_trk_info()
     trkInfo[9] = (float)smp2.Triggers(); trkInfo[10] = (float)smp2.LastSlice(); trkInfo[11] = (float)g_progression;
     trkInfo[12] = (float)modal.Triggers(); trkInfo[13] = (float)modal.CurrentNote(); trkInfo[14] = modal.Awake() ? 1.f : 0.f;
     trkInfo[15] = modal.Exciter(); trkInfo[16] = modal.Resonator();
+    for (int v = 0; v < Drums::kVoices; ++v) trkInfo[17 + v] = (float)drums2.Triggers(v);
+    trkInfo[21] = (float)bass2.Triggers(); trkInfo[22] = (float)bass2.CurrentNote(); trkInfo[23] = bass2.Sounding() ? 1.f : 0.f;
     return trkInfo;
 }
 API int fl_num_progressions() { return chords::kCount; }
 API const char *fl_progression_name(int p) { return chords::Name(p); }
 API const char *fl_chord_name(int p, int i) { return chords::ChordName(p, i); }
+
+// ---- the slots (a Tonverk's tracks) and the sends
+// fl_slot_set (s, key, v), s 1..8: 0 the machine (0 none, 1 osc440, 2 sampler, 3 drums, 4 bass, 5 modal, 6 Beads: the
+// slot takes a free instance of it, or keeps what it has if none is free), 2 level, 3 pan (-1..1), 4 / 5 sends A / B,
+// 10 insert 1's type (Insert::Type: its defaults), 11-13 its controls, 20 insert 2's type, 21-23 its controls.
+// fl_slot_get: the same, and 1 the instance it plays (0 none).
+API void fl_slot_set(int s, int key, float v)
+{
+    if (s < 1 || s > kNumSlots) return;
+    Slot &k = slots[s];
+    switch (key)
+    {
+    case 0:
+    {
+        const int want = (int)v;
+        if (want == kInstKind[k.inst]) return;
+        if (want <= kNone || want >= kMachines) { k.inst = 0; SlotMap(); return; }
+        for (int i = 1; i <= kNumInst; ++i)
+            if (kInstKind[i] == want && !instSlot[i]) { k.inst = i; SlotMap(); return; }
+        return;     // none free
+    }
+    case 2: k.level = v < 0.f ? 0.f : v; break;
+    case 3: k.pan = v < -1.f ? -1.f : v > 1.f ? 1.f : v; break;
+    case 4: case 5: k.send[key - 4] = v < 0.f ? 0.f : v > 1.f ? 1.f : v; break;
+    case 10: case 20: k.ins[key / 10 - 1].SetType((int)v); break;
+    case 11: case 12: case 13: k.ins[0].p[key - 11] = v; break;
+    case 21: case 22: case 23: k.ins[1].p[key - 21] = v; break;
+    }
+}
+API float fl_slot_get(int s, int key)
+{
+    if (s < 1 || s > kNumSlots) return 0.f;
+    const Slot &k = slots[s];
+    switch (key)
+    {
+    case 0: return (float)kInstKind[k.inst];
+    case 1: return (float)k.inst;
+    case 2: return k.level; case 3: return k.pan; case 4: case 5: return k.send[key - 4];
+    case 10: case 20: return (float)k.ins[key / 10 - 1].type;
+    case 11: case 12: case 13: return k.ins[0].p[key - 11];
+    case 21: case 22: case 23: return k.ins[1].p[key - 21];
+    }
+    return 0.f;
+}
+// the slot an instance plays in (0: none)
+API int fl_inst_slot(int inst) { return inst >= 1 && inst <= kNumInst ? instSlot[inst] : 0; }
+// the sends: k 0 the reverb (0 size, 1 tone, 2 return), k 1 the delay (0 time in 16ths, 1 feedback, 2 tone, 3 return,
+// 4 ping-pong)
+API void fl_send_set(int k, int key, float v)
+{
+    SendFx &f = sendFx;
+    if (k == 0) switch (key) { case 0: f.revSize = v; break; case 1: f.revTone = v; break; case 2: f.revReturn = v; break; }
+    else switch (key) { case 0: f.dlyTime = v; break; case 1: f.dlyFeedback = v; break; case 2: f.dlyTone = v; break;
+                        case 3: f.dlyReturn = v; break; case 4: f.dlyPing = v > 0.5f; break; }
+}
+API float fl_send_get(int k, int key)
+{
+    const SendFx &f = sendFx;
+    if (k == 0) { const float a[3] = {f.revSize, f.revTone, f.revReturn}; return key >= 0 && key < 3 ? a[key] : 0.f; }
+    const float a[5] = {f.dlyTime, f.dlyFeedback, f.dlyTone, f.dlyReturn, f.dlyPing ? 1.f : 0.f};
+    return key >= 0 && key < 5 ? a[key] : 0.f;
+}
+

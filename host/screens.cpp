@@ -39,7 +39,7 @@ int main(int argc, char **argv)
     fl_init(44100.f);
     pyoko_scene_load(scene);
     TUiState S = {};
-    S.bPlaying = true; S.nTrack = 0; S.nDrumVoice = 0; S.pScene = pyoko_scene_name(scene);
+    S.bPlaying = true; S.nTrack = 0; S.nSlot = 1; S.nFxFocus = 0; S.nDrumVoice = 0; S.pScene = pyoko_scene_name(scene);
     S.pSmpName[0] = "demo break"; S.pSmpName[1] = "mallets";
     printf("scene %s\n", S.pScene);
 
@@ -96,10 +96,14 @@ int main(int argc, char **argv)
     const struct { int screen, track; const char *name; } shots[] = {
         {ScreenTrack, 1, "1-t2-sampler"}, {ScreenTrack, 2, "2-t3-drums"}, {ScreenTrack, 3, "3-t4-sampler2"},
         {ScreenTrack, 4, "4-t5-osc2"}, {ScreenTrack, 5, "5-t6-bass"}, {ScreenFilter, 5, "6-filter-bass"},
-        {ScreenFx, 0, "7-fx"}, {ScreenVinyl, 0, "8-vinyl"}, {ScreenTrack, 6, "9-t7-modal"}, {ScreenFilter, 6, "10-filter-modal"}, {ScreenTrack, 7, "11-t8-beads"}};
+        {ScreenFx, 0, "7-fx"}, {ScreenVinyl, 0, "8-vinyl"}, {ScreenTrack, 6, "9-t7-modal"}, {ScreenFilter, 6, "10-filter-modal"}, {ScreenTrack, 7, "11-t8-beads"}, {ScreenTFx, 0, "12-track1-fx"}, {ScreenTrack, 8, "13-t7-drums2"}};
+    // track 1's FX: a drive and a filter, sends; track 7 becomes the second drum machine
+    fl_slot_set(1, 10, 1.f); fl_slot_set(1, 20, 3.f); fl_slot_set(1, 4, 0.3f); fl_slot_set(1, 5, 0.5f); fl_slot_set(1, 3, -0.4f);
+    bool swapped = false;
     for (auto &s : shots)
     {
-        S.nTrack = s.track;
+        if (s.track == 8 && !swapped) { fl_slot_set(7, 0, 3.f); fl_trk_set(9, 0, 1.f); fl_drum_sel(1); swapped = true; }
+        S.nTrack = s.track; S.nSlot = fl_inst_slot(s.track + 1) ? fl_inst_slot(s.track + 1) : 1;
         pyoko_ui::Settings(S, ms);
         pyoko_ui::Show(s.screen, ms);
         pyoko_ui::Settings(S, ms);
