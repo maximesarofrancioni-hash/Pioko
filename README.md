@@ -275,8 +275,11 @@ input, seeds and lane, its knobs the FX page's). The FX page holds the track's t
 reverb and the delay, Beads and the Vinyl Sim; its encoders are the inserts' controls and the sends, its screen
 TRACK FX. SEQ holds the scene buttons and the song's chords: a scene loads in the engine and the page reads every value back.
 
-Page keys, left to right: SEQ (SEQ, MARBLES, SHIFT) | GEN (OSC, SAMPLER) | VCF (FILTER) | AMP (ENV) | MOD (TIDES,
-MATRIX) | FX. The header holds tempo, swing and the track.
+Page keys, left to right: SEQ | GEN | VCF (FILTER) | AMP (ENV) | MOD (TIDES, MATRIX) | FX. SEQ and GEN are one page
+each, for whatever the track uses, and named after it: GEN shows the track's machine (the osc440 pages - the same for
+osc440 A and B, each keeping its own settings - the sampler's, or the drums', bass's, modal voice's or Beads' panel);
+SEQ the scenes, the chords and the track's lane, with Marbles or the shift register under it when one of them plays
+the track (the display and the encoders follow: the lane's, then the module's). The header holds tempo, swing and the track.
 
 The display is 150 x 112, shown at 4x on a 600 x 450 AMOLED. Its footer has two parameter lines: line 1 is what
 the four front panel encoders turn on the current page, line 2 the four encoders under the screen (the page maps eight
