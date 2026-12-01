@@ -141,6 +141,17 @@ canvas#scr{display:block;margin:0 auto;width:100%;aspect-ratio:150/112;image-ren
 .wpat i.h{background:#c48bff}.spat i.h{background:#3fa9f5}
 .spads{display:grid;grid-template-columns:repeat(16,minmax(0,1fr));gap:4px;margin-top:10px}.spads button{min-height:40px;padding:0;font-size:13px}.spads button.hot{background:var(--led);color:#000}
 @media(max-width:600px){.spads{grid-template-columns:repeat(8,minmax(0,1fr))}}
+.kbz{position:relative;height:18px;margin-top:3px}.kbz i{position:absolute;top:0;bottom:0;border-radius:4px;font:600 10px/18px Barlow,system-ui,sans-serif;font-style:normal;text-align:center;overflow:hidden;white-space:nowrap;color:var(--ink);background:color-mix(in srgb,var(--led) 30%,transparent);transition:background .25s}
+.kbz i:nth-child(even){background:color-mix(in srgb,var(--led) 16%,transparent)}.kbz i.hot{background:var(--led);color:#000;transition:none}
+.kbz b{position:absolute;right:100%;margin-right:6px;font:500 11px/18px Barlow,system-ui,sans-serif;color:var(--muted,var(--ink));opacity:.7}
+.kbwrap{padding-left:34px;margin-top:10px}
+.kb{position:relative;height:92px;margin-top:5px;user-select:none;-webkit-user-select:none;touch-action:none;cursor:pointer}
+.kb span{position:absolute;top:0;bottom:0;background:light-dark(#fafaf8,#dcdee0);border:1px solid var(--line);border-radius:0 0 5px 5px;box-sizing:border-box;transition:background .3s}
+.kb span.k{bottom:40%;background:light-dark(#202226,#0b0c0e);border:0;z-index:1;border-radius:0 0 4px 4px}
+.kb span.hot{background:var(--led);transition:none}
+.kb span.r::after{content:'';position:absolute;left:50%;bottom:7px;width:5px;height:5px;margin-left:-2.5px;border-radius:50%;background:var(--led)}
+.kb span.k.r::after{bottom:5px}
+.kb span em{position:absolute;left:0;right:0;bottom:16px;text-align:center;font:500 9px Barlow,system-ui,sans-serif;font-style:normal;color:#666}
 section.drag{outline:3px dashed var(--led);outline-offset:4px}.wpat i.cur{outline:2px solid var(--ink);outline-offset:1px}
 @media(max-width:760px){.slot{grid-template-columns:34px minmax(0,1fr) minmax(0,1fr) 44px;gap:6px;padding:4px 2px}.slot .ar{display:none}.slot .enc{flex-direction:column;gap:0}.slot .enc output{min-width:0;font-size:13px;text-align:center}.slot select{font-size:14px;padding:0 6px}.slot .enc svg{width:44px}.wgrid,.wgrid.three{grid-template-columns:1fr}.routes{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:600px){.tabs{gap:4px}.tabs button{flex:1;padding:0 6px;font-size:17px}}
@@ -342,14 +353,24 @@ dialog#settings h3{margin:14px 0 4px;font:700 15px/1 "Barlow Condensed",sans-ser
     <span class="legend">Resample</span><span class="seg" id="sarm"><button data-v="1">1 bar</button><button data-v="2">2 bars</button><button data-v="4">4 bars</button></span>
    </div>
    <div class="vrow">
-    <span class="legend">Mode</span><span class="seg" id="smode"><button data-v="0">One shot</button><button data-v="1" class="on">Slice</button></span>
+    <span class="legend">Mode</span><span class="seg" id="smode"><button data-v="0">One shot</button><button data-v="1" class="on">Slice</button><button data-v="2">Keys</button></span>
     <span class="legend">Slices</span><span class="seg" id="sslices"><button data-v="4">4</button><button data-v="8">8</button><button data-v="16">16</button><button data-v="0" class="on">Auto</button></span>
     <button id="srev" aria-pressed="false">Reverse</button>
     <span class="legend">Pitch</span><span class="seg" id="spmode"><button data-v="0">Varispeed</button><button data-v="1" class="on">Keep time</button></span>
    </div>
    <div class="knobs" id="sk"></div>
-   <div class="spads" id="spads" aria-label="Audition slices"></div></div></div>
-  <p class="note">A simple sampler: one mono sample in RAM, on its own Euclidean lane. Slice cuts the Start–End region into equal slices, or at its hits (Auto: onset detection, Auto sens sets how many). Each hit plays the slice under its step (the region spread over the bars it lasts) or a random one, cutting off the previous one; a hit inside the slice already playing lets it run. Varispeed changes pitch and length together like tape; Keep time shifts the pitch and keeps the length (40 ms grains). One shot plays the whole region. Resample records the wave lane mix from the next downbeat. Pads audition slices. Load any audio file the browser can decode (or drop one on this page): it is mixed to mono and resampled to 44.1 kHz, up to 47 s here. On the Pi the sample memory is a static array in RAM, sized to taste.</p>
+   <div class="spads" id="spads" aria-label="Audition slices"></div>
+   <div id="skeys" hidden>
+    <div class="vrow"><button id="smulti">E-piano multisample</button>
+     <div class="stepw"><span class="legend">Zone 1 root</span><div class="step"><button data-k="-1" aria-label="Root down">−</button><span id="skroot">C2</span><button data-k="1" aria-label="Root up">+</button></div></div>
+     <span class="legend">Zones every</span><span class="seg" id="skspan"><button data-v="1">1</button><button data-v="2">2</button><button data-v="3" class="on">3</button><button data-v="4">4</button><button data-v="6">6</button><button data-v="12">12 st</button></span>
+     <span class="legend">Velocity layers</span><span class="seg" id="sklay"><button data-v="1" class="on">1</button><button data-v="2">2</button></span></div>
+    <div class="vrow"><span class="legend">Plays the chord</span><span class="seg" id="skpat"><button data-v="0" class="on">Root</button><button data-v="1">Up</button><button data-v="2">Up-down</button><button data-v="3">Random</button></span>
+     <span class="legend">Octave</span><span class="seg" id="skoct"><button data-v="-2">−2</button><button data-v="-1">−1</button><button data-v="0" class="on">0</button><button data-v="1">+1</button><button data-v="2">+2</button></span>
+     <span class="legend">Gate</span><span class="seg" id="skgate"><button data-v="0.5">1/32</button><button data-v="1">1/16</button><button data-v="2" class="on">1/8</button><button data-v="4">1/4</button><button data-v="8">1/2</button><button data-v="0">Zone</button></span></div>
+    <div class="kbwrap" id="skbw"><div id="skz"></div><div class="kb" id="skb" aria-label="Play the multisample: lower on a key plays harder"></div></div>
+   </div></div></div>
+  <p class="note">A simple sampler: one mono sample in RAM, on its own Euclidean lane. Slice cuts the Start–End region into equal slices, or at its hits (Auto: onset detection, Auto sens sets how many). Each hit plays the slice under its step (the region spread over the bars it lasts) or a random one, cutting off the previous one; a hit inside the slice already playing lets it run. Varispeed changes pitch and length together like tape; Keep time shifts the pitch and keeps the length (40 ms grains). One shot plays the whole region. Keys makes the slices a multisample: each slice a key zone rooted every few semitones from Zone 1 root (with two velocity layers the first half of the slices is the soft layer, the second the hard one), each note played from the zone nearest it, pitched from its root, held for the gate and released; the sequencers play the song's chord on it, the steps' notes transposing. The keyboard plays it: lower on a key is harder. E-piano multisample loads 8 notes a major third apart, soft and hard. Resample records the wave lane mix from the next downbeat. Pads audition slices. Load any audio file the browser can decode (or drop one on this page): it is mixed to mono and resampled to 44.1 kHz, up to 47 s here. On the Pi the sample memory is a static array in RAM, sized to taste.</p>
  </section>
 
  <section class="sec" id="s-lfo" hidden>
@@ -437,7 +458,8 @@ class FL extends AudioWorkletProcessor{
   if(!this.e){this.q.push(d);return}
   const e=this.e;
   if(d.t==='mod')e.fl_mod_set(d.g,d.k,d.v);
-  if(d.t==='sset')e.fl_smp_set(d.k,d.v);else if(d.t==='sarm')e.fl_smp_arm(d.b);else if(d.t==='strig')e.fl_smp_trigger(d.i);
+  if(d.t==='sset')e.fl_smp_set(d.k,d.v);else if(d.t==='sarm')e.fl_smp_arm(d.b);else if(d.t==='strig')e.fl_smp_trigger(d.i);else if(d.t==='snote')e.fl_smp_note(d.n,d.v);
+  else if(d.t==='smulti'){e.fl_smp_demo_kind(2);this.sov()}
   else if(d.t==='sdemo'){e.fl_smp_demo();this.sov()}
   else if(d.t==='sload'){const cap=e.fl_smp_cap(),n=Math.min(cap,d.pcm.length);new Float32Array(e.memory.buffer,e.fl_smp_ram(),cap).set(d.pcm.subarray(0,n));e.fl_smp_loaded(n);this.sov()}
   if(d.t==='wset'||d.t==='wcfg'||d.t==='weuc'){e.fl_wave_sel(this.lane);
@@ -481,7 +503,7 @@ class FL extends AudioWorkletProcessor{
   S.bpm=e.fl_get(4);S.swing=e.fl_get(7);
   e.fl_wave_sel(0);S.w=R(600,i=>e.fl_wave_get(i));S.wc=R(9,k=>e.fl_wave_cfg_get(k));S.wp=e.fl_lane_preset(0);
   e.fl_wave_sel(1);S.w2=R(600,i=>e.fl_wave_get(i));S.wc2=R(9,k=>e.fl_wave_cfg_get(k));S.wp2=e.fl_lane_preset(1);e.fl_wave_sel(0);
-  S.s=[0,1].map(j=>{e.fl_smp_sel(j);const o=R(31,k=>e.fl_smp_get(k));e.fl_smp_sel(0);return o});
+  S.s=[0,1].map(j=>{e.fl_smp_sel(j);const o=R(38,k=>e.fl_smp_get(k));e.fl_smp_sel(0);return o});
   S.d=R(4,v=>R(10,k=>e.fl_drum_get(v,k)));e.fl_drum_sel(1);S.d2=R(4,v=>R(10,k=>e.fl_drum_get(v,k)));e.fl_drum_sel(0);
   S.t=[3,6,9,10].map(n=>R(33,k=>e.fl_trk_get(n,k)));S.t7=R(61,k=>e.fl_trk_get(7,k));
   S.m=[5,11,7,17,4,4].map((n,g)=>R(n,k=>e.fl_mod_get(g,k)));
@@ -512,7 +534,7 @@ class FL extends AudioWorkletProcessor{
    {const ch=e.fl_pat_get(5);if(ch!==this.patCh){this.patCh=ch;this.allSteps()}else{const P=this.pat(),k=P.join();if(k!==this.patK){this.patK=k;this.port.postMessage({t:'pat',P})}}}}
   if(++this.n%8===0){
    this.port.postMessage({t:'mods',a:Array.from(new Float32Array(this.e.memory.buffer,this.e.fl_mod_info(),30))});
-   {const si=Array.from(new Float32Array(this.e.memory.buffer,this.e.fl_smp_info(),28));this.port.postMessage({t:'smp',a:si});if(si[9])this.sov()}
+   {const si=Array.from(new Float32Array(this.e.memory.buffer,this.e.fl_smp_info(),29));this.port.postMessage({t:'smp',a:si});if(si[9])this.sov()}
    const e=this.e,o=this.watch|0;e.fl_wave_sel(this.lane);const lv=new Float32Array(e.memory.buffer,e.fl_wave_live(),11),pos=lv[o],pw=lv[3+o];
    const mode=e.fl_wave_get(100+o*16),tab=e.fl_wave_get(101+o*16);
    this.port.postMessage({t:'wlive',o,pos,pw,act:lv[6],e1:lv[7],e2:lv[8],e3:lv[10],lph:lv[9],pts:mode===0?Array.from(new Float32Array(e.memory.buffer,e.fl_wave_points(tab,pos),128)):null});e.fl_wave_sel(0)}
@@ -1063,7 +1085,7 @@ function marblesStep(mb){if(!sc)return;const r=[2,5,10][MSEG.mbrange[2]],lo=MSEG
 
 // ---- sampler
 const SR=44100;
-const ss={seq:0,on:1,mode:1,slices:16,auto:1,pmode:1,nb:1,b:[0,1],order:0,rev:0,steps:16,hits:12,rot:0,name:'DEMO BREAK',len:-1,pcm:null,rec:0,prog:0,last:-1,pos:[-1,-1,-1,-1],ov:null,trig:0};
+const ss={kroot:48,kspan:3,klay:1,kpat:0,koct:0,kgate:2,knote:-1,seq:0,on:1,mode:1,slices:16,auto:1,pmode:1,nb:1,b:[0,1],order:0,rev:0,steps:16,hits:12,rot:0,name:'DEMO BREAK',len:-1,pcm:null,rec:0,prog:0,last:-1,pos:[-1,-1,-1,-1],ov:null,trig:0};
 const SK=[{k:'s0',key:0,l:'Start',min:0,max:1,st:.001,v:0,f:pct},{k:'s1',key:1,l:'End',min:0,max:1,st:.001,v:1,f:pct},
  {k:'s2',key:2,l:'Pitch',bi:1,min:-24,max:24,st:1,v:0,f:v=>sgn(v,' st')},{k:'s14',key:14,l:'Fine',bi:1,min:-100,max:100,st:1,v:0,f:v=>sgn(v,' ct')},
  {k:'s3',key:3,l:'Level',min:0,max:1,st:.01,v:.7,f:pct},{k:'s17',key:17,l:'Auto sens',min:0,max:1,st:.01,v:.5,f:pct},
@@ -1094,11 +1116,12 @@ function scrSAmp(){if(!sc)return;if(TXT(track)){txScreens();return}sc.set(SS.sa_
  sc.set(SS.sa_fenv,Math.round(ssv.env));sc.set(SS.sa_fdec,Math.round(ssv.envMs))}
 function sendSmpAll(){SK.forEach(k=>ssend(k.key,k.v));ssend(20,ss.seq);[21,22].forEach((key,j)=>ssend(key,ssv.m[j]));
  ssend(23,ssv.cut[0]);ssend(24,ssv.cut[1]);ssend(25,ssv.res[0]);ssend(26,ssv.res[1]);ssend(27,ssv.par);ssend(28,ssv.drive);ssend(29,ssv.env);ssend(30,ssv.envMs);ssend(6,ss.mode);ssend(7,ss.slices);ssend(16,ss.auto);ssend(15,ss.pmode);ssend(8,ss.order);ssend(9,ss.rev);ssend(10,ss.on);
- ssend(11,ss.steps);ssend(12,ss.hits);ssend(13,ss.rot);if(ss.pcm)send({t:'sload',pcm:ss.pcm})}
+ ssend(11,ss.steps);ssend(12,ss.hits);ssend(13,ss.rot);if(ss.pcm)send({t:'sload',pcm:ss.pcm});
+ ssend(31,ss.kroot);ssend(32,ss.kspan);ssend(33,ss.klay);ssend(35,ss.kpat);ssend(34,ss.koct);ssend(36,ss.kgate)}
 const SSEG={smode:['mode',6],sslices:['slices',7],sorder:['order',8],spmode:['pmode',15]};
 Object.keys(SSEG).forEach(id=>$(id).addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const [f,key]=SSEG[id];ss[f]=+b.dataset.v;
  if(id==='sslices'){ss.auto=ss.slices?0:1;ssend(16,ss.auto);if(ss.slices)ssend(7,ss.slices)}else ssend(key,ss[f]);
- $(id).querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b));sPads();scrSampler()}));
+ $(id).querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b));sPads();sKeys();scrSampler()}));
 $('son').addEventListener('click',()=>{ss.on^=1;$('son').textContent='Sampler '+(ss.on?'on':'muted');$('son').setAttribute('aria-pressed',!!ss.on);ssend(10,ss.on);scrSampler()});
 $('srev').addEventListener('click',()=>{ss.rev^=1;$('srev').classList.toggle('on',!!ss.rev);$('srev').setAttribute('aria-pressed',!!ss.rev);ssend(9,ss.rev);scrSampler()});
 document.querySelectorAll('[data-s]').forEach(b=>b.addEventListener('click',()=>{const f=b.dataset.s,d=+b.dataset.d;
@@ -1107,7 +1130,7 @@ document.querySelectorAll('[data-s]').forEach(b=>b.addEventListener('click',()=>
  ssend(11,ss.steps);ssend(12,ss.hits);ssend(13,ss.rot);sPat();scrSampler()}));
 function sPat(){$('shits').textContent=ss.hits;$('ssteps').textContent=ss.steps;$('srot').textContent=ss.rot;
  const L={steps:ss.steps,hits:ss.hits,rot:ss.rot};$('spat').innerHTML=Array.from({length:16},(_,s)=>`<i class="${hit(L,s)?'h':''}${s===stepNow?' cur':''}"></i>`).join('')}
-function sPads(){const n=ss.mode?ss.nb:1;if($('spads').children.length===n&&$('spads').dataset.m==ss.mode)return;$('spads').dataset.m=ss.mode;$('spads').style.gridTemplateColumns=n===1?'1fr':'';
+function sPads(){$('spads').hidden=ss.mode===2;const n=ss.mode?ss.nb:1;if($('spads').children.length===n&&$('spads').dataset.m==ss.mode)return;$('spads').dataset.m=ss.mode;$('spads').style.gridTemplateColumns=n===1?'1fr':'';
  $('spads').innerHTML=Array.from({length:n},(_,i)=>`<button data-i="${ss.mode?i:-1}" aria-label="${ss.mode?'Slice '+(i+1):'Play the region'}">${ss.mode?i+1:'Play'}</button>`).join('')}
 $('spads').addEventListener('pointerdown',e=>{const b=e.target.closest('button');if(!b)return;
  if(!started){$('msg').textContent='Press Play to hear the sampler.';return}send({t:'strig',i:+b.dataset.i})});
@@ -1140,7 +1163,7 @@ function jsOverview(a,cols){let pk=1e-6;for(const x of a)pk=Math.max(pk,Math.abs
  el.addEventListener('dragleave',()=>$('s-sampler').classList.remove('drag'));
  el.addEventListener('drop',e=>{e.preventDefault();$('s-sampler').classList.remove('drag');const f=e.dataTransfer.files[0];if(f){if(curSec!=='gen')showSec('gen');loadSample(f)}})});
 function smpOv(ov,len){ss.ov=ov;ss.len=len;if(sc){const o=new Uint8Array(sc.e.memory.buffer,sc.e.scr_smp_ov(),146);for(let i=0;i<146;i++)o[i]=ov[i]|0}scrSampler()}
-function smpInfo(a){const was=ss.rec,nb0=ss.nb;ss.pos=a.slice(0,4);ss.nb=a[10]|0;ss.b=a.slice(11,12+ss.nb);sPads();ss.last=a[4];ss.rec=a[5];ss.prog=a[6];if(a[7]>0||ss.len>=0)ss.len=a[7];
+function smpInfo(a){const was=ss.rec,nb0=ss.nb;if(ss.mode===2&&a[8]!==ss.trig){ss.knote=a[28];kbFlash(a[28]|0,a[4]|0)}if(a[10]!==ss.nb&&ss.mode===2)setTimeout(sKeys);ss.pos=a.slice(0,4);ss.nb=a[10]|0;ss.b=a.slice(11,12+ss.nb);sPads();ss.last=a[4];ss.rec=a[5];ss.prog=a[6];if(a[7]>0||ss.len>=0)ss.len=a[7];
  if(was&&!ss.rec)$('sarm').querySelectorAll('button').forEach(x=>x.classList.remove('on'));
  if(was===2&&!ss.rec){ss.pcm=null;ss.name=ss.recName;ss.prevName=null;resetRegion();scrSampler()}
  if(a[8]!==ss.trig){ss.trig=a[8];const p=$('spads').children[ss.mode?ss.last:0];if(p){p.classList.add('hot');setTimeout(()=>p.classList.remove('hot'),90)}}
@@ -1154,9 +1177,41 @@ function scrSampler(fast){if(!sc||scrN!==13||track===4)return;
  if(fast)return;
  sc.e.scr_smp_lane(ss.steps,ss.hits,ss.rot,ss.on);
  const secs=ss.len>0?(ss.len/SR*(SKV(1)-SKV(0))).toFixed(2)+'S':'-';
- mscreen(ss.name,`${secs}  ${ss.mode?(ss.auto?'AUTO '+ss.nb:'SLICE '+ss.slices)+(ss.order?' RND':''):'ONE SHOT'}${ss.rev?'  REV':''}  ${sgn(SKV(2))}${SKV(14)?'.'+String(Math.abs(SKV(14))).padStart(2,'0'):''} ${ss.pmode?'KEEP':'VARI'}`,
+ mscreen(ss.name,`${secs}  ${ss.mode===2?'KEYS '+ss.nb+(ss.klay===2?'/2L':'')+' '+nName(ss.kroot):ss.mode?(ss.auto?'AUTO '+ss.nb:'SLICE '+ss.slices)+(ss.order?' RND':''):'ONE SHOT'}${ss.rev?'  REV':''}  ${sgn(SKV(2))}${SKV(14)?'.'+String(Math.abs(SKV(14))).padStart(2,'0'):''} ${ss.pmode?'KEEP':'VARI'}`,
   [['STA',Math.round(SKV(0)*100)],['END',Math.round(SKV(1)*100)],['PIT',sgn(SKV(2))],[ss.auto&&ss.mode?'SNS':'LVL',Math.round(SKV(ss.auto&&ss.mode?17:3)*100)]])}
 sPat();sPads();
+// ---- KEYS: the zone map over a four-octave keyboard (C2 .. C6), which plays the multisample
+const KB0=36,KB1=84,NN=['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'],nName=n=>NN[n%12]+(Math.floor(n/12)-1);
+const isBlk=n=>[1,3,6,8,10].includes(n%12);
+const KBW=(()=>{let w=0;for(let n=KB0;n<=KB1;n++)if(!isBlk(n))w++;return w})();
+function kbX(n){let w=0;for(let m=KB0;m<n;m++)if(!isBlk(m))w++;return isBlk(n)?[(w-.32)/KBW,.64/KBW]:[w/KBW,1/KBW]}   // [left, width] of a key, 0..1
+// the boundary between keys n - 1 and n (0..1): halfway between the one's right edge and the other's left
+function kbEdge(n){if(n<=KB0)return 0;if(n>KB1)return 1;const a=kbX(n-1),b=kbX(n);return (a[0]+a[1]+b[0])/2}
+// the zone slice z covers: Sampler::Zone's rounding, the first and last open-ended
+function zoneSpan(z,per){const s=Math.max(1,ss.kspan),r=ss.kroot+z*s;let lo=z?Math.ceil(r-s/2-1e-9):KB0,hi=z<per-1?Math.ceil(r+s/2-1e-9)-1:KB1;
+ if(z&&(r-s/2)%1===0)lo=r-s/2;return [Math.max(KB0,lo),Math.min(KB1,hi),r]}
+function sKeys(){$('skeys').hidden=ss.mode!==2;if(ss.mode!==2)return;
+ $('skroot').textContent=nName(ss.kroot);segOn('skspan',ss.kspan);segOn('sklay',ss.klay);segOn('skpat',ss.kpat);segOn('skoct',ss.koct);segOn('skgate',ss.kgate);
+ const L=ss.klay===2&&ss.nb>=2?2:1,per=Math.max(1,Math.floor(ss.nb/L)),roots=new Set();
+ let z='';for(let l=L-1;l>=0;l--){z+=`<div class="kbz">${L===2?`<b>${l?'hard':'soft'}</b>`:''}`;
+  for(let i=0;i<per;i++){const [lo,hi,r]=zoneSpan(i,per);if(hi<lo)continue;roots.add(r);const x=kbEdge(lo),w=kbEdge(hi+1)-x;
+   z+=`<i data-z="${l*per+i}" style="left:${x*100}%;width:${w*100}%" title="Zone ${l*per+i+1}: ${nName(r)}">${w*KBW>1.1?nName(r):''}</i>`}
+  z+='</div>'}
+ $('skz').innerHTML=z;
+ let k='';for(let n=KB0;n<=KB1;n++){const [x,w]=kbX(n);k+=`<span data-n="${n}" class="${isBlk(n)?'k':''}${roots.has(n)?' r':''}" style="left:${x*100}%;width:${w*100}%">${n%12===0?`<em>${nName(n)}</em>`:''}</span>`}
+ $('skb').innerHTML=k}
+function kbFlash(n,z){const k=$('skb').querySelector(`[data-n="${n}"]`),b=$('skz').querySelector(`[data-z="${z}"]`);
+ [k,b].forEach(el=>{if(!el)return;el.classList.add('hot');clearTimeout(el._t);el._t=setTimeout(()=>el.classList.remove('hot'),140)})}
+$('skb').addEventListener('pointerdown',e=>{const k=e.target.closest('[data-n]');if(!k)return;e.preventDefault();
+ if(!started){$('msg').textContent='Press Play to hear the sampler.';return}
+ const r=k.getBoundingClientRect(),v=Math.max(.15,Math.min(1,.2+.85*(e.clientY-r.top)/r.height));
+ send({t:'snote',n:+k.dataset.n,v:+v.toFixed(2)})});
+const KSEG={skspan:['kspan',32],sklay:['klay',33],skpat:['kpat',35],skoct:['koct',34],skgate:['kgate',36]};
+Object.keys(KSEG).forEach(id=>$(id).addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const [f,key]=KSEG[id];ss[f]=+b.dataset.v;ssend(key,ss[f]);sKeys();scrSampler()}));
+$('skeys').querySelectorAll('[data-k]').forEach(b=>b.addEventListener('click',()=>{ss.kroot=Math.max(12,Math.min(96,ss.kroot+ +b.dataset.k));ssend(31,ss.kroot);sKeys();scrSampler()}));
+$('smulti').addEventListener('click',()=>{[2,14].forEach(key=>{const k=SK.find(x=>x.key===key);if(k){k.v=0;k.draw&&k.draw();ssend(key,0)}});Object.assign(ss,{name:'E-PIANO MULTI',pcm:null,mode:2,slices:16,auto:0,kroot:36,kspan:4,klay:2,nb:16});send({t:'smulti'});resetRegion();
+ segOn('smode',2);segOn('sslices',16);sPads();sKeys();scrSampler()});
+sKeys();
 
 document.addEventListener('keydown',e=>{if($('settings').open||e.target.tagName==='INPUT'||e.target.tagName==='SELECT')return;
  if(e.key===' '){e.preventDefault();$('play').click()}
@@ -1652,11 +1707,11 @@ function applySnap(S,sceneI){
   WS[0]=laneFromSnap(S.w,S.wc,S.wp);WS[1]=laneFromSnap(S.w2,S.wc2,S.wp2);laneLoad(WS[wLane]);
   // track 2
   const s0=S.s[0];SK.forEach(x=>{x.v=s0[x.key];x.draw&&x.draw()});
-  Object.assign(ss,{on:s0[10]>.5?1:0,mode:s0[6],slices:s0[16]>.5?0:s0[7],auto:s0[16]>.5?1:0,pmode:s0[15],order:s0[8],rev:s0[9]>.5?1:0,steps:s0[11],hits:s0[12],rot:s0[13],seq:s0[20],pcm:null,name:'DEMO BREAK'});
+  Object.assign(ss,{on:s0[10]>.5?1:0,mode:s0[6],slices:s0[16]>.5?0:s0[7],auto:s0[16]>.5?1:0,pmode:s0[15],order:s0[8],rev:s0[9]>.5?1:0,steps:s0[11],hits:s0[12],rot:s0[13],seq:s0[20],pcm:null,name:s0[6]===2?'E-PIANO MULTI':'DEMO BREAK',kroot:s0[31],kspan:s0[32],klay:s0[33],koct:s0[34],kpat:s0[35],kgate:s0[36]});
   Object.assign(ssv,{m:[s0[21],s0[22]],cut:[s0[23],s0[24]],res:[s0[25],s0[26]],par:s0[27]>.5?1:0,drive:s0[28],env:s0[29],envMs:s0[30]});
   segOn('seq2',ss.seq);if(typeof stSegs==='function')stSegs();segOn('smode',ss.mode);segOn('sslices',ss.slices);segOn('sorder',ss.order);segOn('spmode',ss.pmode);
   $('son').textContent='Sampler '+(ss.on?'on':'muted');$('son').setAttribute('aria-pressed',!!ss.on);$('srev').classList.toggle('on',!!ss.rev);
-  svUI();sPat();sPads();
+  svUI();sPat();sPads();sKeys();
   // modulation and FX
   const g=S.m;Object.values(MK).flat().forEach(x=>{x.v=g[x.g][x.key];x.draw&&x.draw()});
   Object.keys(MSEG).forEach(id=>{const [gg,kk]=MSEG[id];MSEG[id][2]=g[gg][kk];segOn(id,g[gg][kk])});

@@ -430,7 +430,7 @@ static void StepFire(int s, int i, int rt, float vel)
     switch (kInstKind[inst])
     {
     case kMOsc: { WaveLane &w = inst == 5 ? wave2 : wave; if (!w.mute) w.Play(bar, vel, w.gate * T.len * sp16, T.note); break; }
-    case kMSmp: (inst == 4 ? smp2 : smp).Fire(step, bar, sp16, T.note, vel); break;
+    case kMSmp: (inst == 4 ? smp2 : smp).Fire(step, bar, sp16, T.note, vel, T.len); break;
     case kMDrums:
     {
         const DrumInst &D = kDrumInst[inst == 9];
@@ -956,7 +956,9 @@ API float fl_trk_get(int t, int key);
 static SmpTrack &ST() { return smpSel ? trk2 : trk; }
 API void fl_smp_sel(int i) { smpSel = i ? 1 : 0; }
 // keys: 0 start, 1 end, 2 pitch, 3 level, 4 attack ms, 5 decay ms, 6 mode, 7 slices, 8 order, 9 reverse, 10 on,
-//       11 steps, 12 hits, 13 rotate, 14 fine (cents), 15 pitch mode, 16 auto slices, 17 sensitivity
+//       11 steps, 12 hits, 13 rotate, 14 fine (cents), 15 pitch mode, 16 auto slices, 17 sensitivity,
+//       KEYS (mode 2): 31 zone 0's root (MIDI), 32 semitones between zones, 33 layers (1, 2), 34 octave, 35 pattern,
+//       36 gate (16ths)
 API void fl_smp_set(int key, float v)
 {
     switch (key)
@@ -968,6 +970,8 @@ API void fl_smp_set(int key, float v)
     case 13: S().rotate = (int)v; break;
     case 14: S().fine = v; break; case 15: S().pitchMode = (int)v; break;
     case 16: S().autoSlice = v > 0.5f; break; case 17: S().sens = v; break;
+    case 31: S().keyRoot = (int)v; break; case 32: S().keySpan = (int)v; break; case 33: S().layers = v > 1.5f ? 2 : 1; break;
+    case 34: S().octave = (int)v; break; case 35: S().pattern = (int)v; break; case 36: S().gate = v; break;
     // the sampler track: sequencer, VCF
     case 20: ST().seq = (int)v; break;
     case 21: case 22: ST().model[key - 21] = (int)v; break;
@@ -990,6 +994,9 @@ API float fl_smp_get(int key)
     case 8: return (float)p.order; case 9: return p.reverse; case 10: return p.on; case 11: return (float)p.steps;
     case 12: return (float)p.hits; case 13: return (float)p.rotate; case 14: return p.fine; case 15: return (float)p.pitchMode;
     case 16: return p.autoSlice; case 17: return p.sens;
+    case 31: return (float)p.keyRoot; case 32: return (float)p.keySpan; case 33: return (float)p.layers;
+    case 34: return (float)p.octave; case 35: return (float)p.pattern; case 36: return p.gate;
+    case 37: return (float)p.LastNote();
     }
     // 20 the track's sequencer, 21..30 its VCF: fl_trk_get's 2 and 10..19
     return key == 20 ? fl_trk_get(smpSel ? 4 : 2, 2) : key >= 21 && key <= 30 ? fl_trk_get(smpSel ? 4 : 2, key - 11) : 0.f;
@@ -998,12 +1005,17 @@ API float *fl_smp_ram() { return S().Ram(); }
 API int fl_smp_cap() { return S().Capacity(); }
 API void fl_smp_loaded(int frames) { S().SetLength(frames); }
 API void fl_smp_demo() { if (smpSel) smp2.MakeKeysDemo(); else smp.MakeDemo(); }
-// 0 the drum break, 1 the mallet notes
-API void fl_smp_demo_kind(int k) { if (k) S().MakeKeysDemo(); else S().MakeDemo(); }
+// 0 the drum break, 1 the mallet notes, 2 the electric piano multisample (KEYS)
+API void fl_smp_demo_kind(int k) { if (k == 2) S().MakeMultiDemo(); else if (k) S().MakeKeysDemo(); else S().MakeDemo(); }
+// KEYS: a note (MIDI), as from a keyboard
+API void fl_smp_note(int note, float vel) { S().Note(note, vel, S().gate * sampleRate * 60.0 / clk.bpm / 4.0); }
+// KEYS: the slice a note plays at a velocity (-1 none)
+API int fl_smp_zone(int note, float vel) { return S().Zone(note, vel, nullptr); }
 API void fl_smp_arm(int bars) { S().Arm(bars); }
 API void fl_smp_trigger(int slice) { S().Trigger(slice); }
 // [0..3] voice positions (0..1, -1 idle), [4] last slice, [5] rec state, [6] rec progress, [7] length (frames),
-// [8] triggers, [9] 1 when a recording just finished, [10] slices n, [11..11+n] slice edges (0..1)
+// [8] triggers, [9] 1 when a recording just finished, [10] slices n, [11..11+n] slice edges (0..1), [28] KEYS: the
+// last note (-1 none)
 API float *fl_smp_info()
 {
     for (int v = 0; v < 4; ++v) smpInfo[v] = S().VoicePos(v);
@@ -1011,6 +1023,7 @@ API float *fl_smp_info()
     smpInfo[7] = (float)S().Length(); smpInfo[8] = (float)S().Triggers(); smpInfo[9] = S().TakeRecorded() ? 1.f : 0.f;
     int n = S().NumSlices(); smpInfo[10] = (float)n;
     for (int i = 0; i <= n; ++i) smpInfo[11 + i] = S().Length() ? (float)S().SliceStart(i) / S().Length() : 0.f;
+    smpInfo[28] = (float)S().LastNote();
     return smpInfo;
 }
 API uint8_t *fl_smp_overview(int cols) { if (cols > 256) cols = 256; S().Overview(smpOv, cols); return smpOv; }
@@ -1249,7 +1262,7 @@ static void SeqFromLane(int s)
         switch (kInstKind[inst])
         {
         case kMOsc: t.on = (inst == 5 ? wave2 : wave).Hit(i); break;
-        case kMSmp: t.on = (inst == 4 ? smp2 : smp).Hit(i); t.note = -1; break;
+        case kMSmp: { const Sampler &m = inst == 4 ? smp2 : smp; t.on = m.Hit(i); t.note = m.mode == 2 ? 0 : -1; break; }
         case kMDrums:
         {
             const Drums &D = *kDrumInst[inst == 9].d;

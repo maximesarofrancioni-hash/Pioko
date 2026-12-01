@@ -1,5 +1,6 @@
 // filter-lab sampler - see sampler.h
 #include "sampler.h"
+#include "chords.h"
 #include <math.h>
 
 void Sampler::Init(float *ram, int capacityFrames, float sampleRate)
@@ -28,7 +29,7 @@ void Sampler::Update()
     int b = (int)((end < 0.f ? 0.f : (end > 1.f ? 1.f : end)) * m_len);
     if (b < a) { int t = a; a = b; b = t; }
     if (b - a < 64) b = a + 64 > m_len ? m_len : a + 64;
-    if (mode == 1 && autoSlice && b - a > 2048) { Analyse(a, b); return; }
+    if (mode >= 1 && autoSlice && b - a > 2048) { Analyse(a, b); return; }
     int n = mode == 0 ? 1 : (slices < 1 ? 1 : (slices > 16 ? 16 : slices));
     for (int i = 0; i <= n; ++i) m_bound[i] = a + (int)((long long)(b - a) * i / n);
     m_nSlices = n;
@@ -112,6 +113,7 @@ bool Sampler::Hit(int step) const
 
 void Sampler::Tick(int step, int bar, double samplesPer16th)
 {
+    m_bar = bar; m_sp16 = samplesPer16th;
     if (m_rec == 1 && step == 0)             // armed: start on the downbeat
     {
         double t = (double)m_armBars * 16.0 * samplesPer16th;
@@ -125,10 +127,12 @@ void Sampler::Tick(int step, int bar, double samplesPer16th)
     Play(step, bar, samplesPer16th);
 }
 
-void Sampler::Fire(int step, int bar, double samplesPer16th, int slice, float vel)
+void Sampler::Fire(int step, int bar, double samplesPer16th, int slice, float vel, float len)
 {
     if (m_rec == 2 || !on || m_len < 64) return;
     Update();
+    m_bar = bar; m_sp16 = samplesPer16th;
+    if (mode == 2) { ChordNote(-1, vel, slice, gate * len * samplesPer16th); return; }
     trigVel = vel;
     if (slice >= 0) Trigger(slice);
     else Play(step, bar, samplesPer16th);
@@ -138,6 +142,7 @@ void Sampler::Fire(int step, int bar, double samplesPer16th, int slice, float ve
 void Sampler::Play(int step, int bar, double samplesPer16th)
 {
     int n = m_nSlices;
+    if (mode == 2) { ChordNote(-1, trigVel, 0, gate * samplesPer16th); return; }
     if (mode == 0) { Trigger(-1); return; }
     if (order == 1) { m_rand = m_rand * 1664525u + 1013904223u; Trigger((int)((m_rand >> 16) % (unsigned)n)); return; }
     // STEP order: the slice under the step. The region is laid over the bars it lasts at this tempo (at least
@@ -155,10 +160,78 @@ void Sampler::Play(int step, int bar, double samplesPer16th)
     Trigger(k);
 }
 
+// ---- KEYS
+int Sampler::Zone(int note, float vel, int *root) const
+{
+    const int L = layers == 2 && m_nSlices >= 2 ? 2 : 1, per = m_nSlices / L;
+    const int span = keySpan < 1 ? 1 : keySpan;
+    int z = (int)floorf((float)(note - keyRoot) / span + 0.5f);
+    z = z < 0 ? 0 : (z >= per ? per - 1 : z);
+    if (root) *root = keyRoot + z * span;
+    return (L == 2 && vel >= 0.6f ? per : 0) + z;
+}
+
+void Sampler::ChordNote(int k, float vel, int transpose, double gateSamples)
+{
+    const Chord &c = chords::Get(g_progression, m_bar);
+    const int n = c.count > 0 ? c.count : 1;
+    int oct = 0;
+    if (k < 0)
+        switch (pattern)
+        {
+        case 1: k = m_count % n; break;
+        case 2:
+            k = m_idx;
+            if (n > 1) { m_idx += m_dir; if (m_idx >= n - 1 || m_idx <= 0) m_dir = -m_dir; m_idx = m_idx < 0 ? 0 : (m_idx > n - 1 ? n - 1 : m_idx); }
+            else k = 0;
+            break;
+        case 3: m_rand = m_rand * 1664525u + 1013904223u; k = (int)((m_rand >> 16) % (unsigned)n); break;
+        default: k = 0;
+        }
+    else { oct = (k / n) % 2; k %= n; }                       // Marbles, the shift register: two octaves of tones
+    m_count++;
+    Note(c.n[k] + 12 * (octave + oct) + transpose, vel, gateSamples);
+}
+
+void Sampler::Note(int note, float vel, double gateSamples)
+{
+    if (m_len < 64 || m_rec == 2 || note < 0 || note > 127) return;
+    Update();
+    int root = 0;
+    const int z = Zone(note, vel, &root);
+    const double a = m_bound[z], b = m_bound[z + 1];
+    Voice *best = &m_v[0];
+    for (Voice &v : m_v)
+    {
+        if (!v.active) { best = &v; break; }
+        if (v.age < best->age) best = &v;
+    }
+    Voice &v = *best;
+    const double r = pow(2.0, (note - root + pitch + fine * 0.01) / 12.0);
+    const double dir = reverse ? -1.0 : 1.0;
+    v.stretch = false; v.ratio = (float)r;
+    v.inc = dir * r;
+    v.pos = reverse ? b - 1.0 : a;
+    v.stop = reverse ? a : b;
+    v.lo = a; v.hi = b;
+    float att = attackMs * 0.001f * m_sr;
+    v.att = 1.f / (att < 1.f ? 1.f : att);
+    v.env = 0.f; v.attacking = true;
+    v.dec = decayMs > 0.f ? expf(logf(0.001f) / (decayMs * 0.001f * m_sr)) : 1.f;
+    v.choke = 1.f; v.chokeStep = 0.f;
+    v.vel = vel;
+    v.hold = gateSamples > 0.0 ? gateSamples : -1.0;
+    v.age = ++m_clock;
+    v.active = true;
+    m_lastSlice = z; m_lastNote = note;
+    m_trigs++;
+}
+
 void Sampler::Trigger(int slice)
 {
     if (m_len < 64) return;
     Update();
+    if (mode == 2) { ChordNote(slice < 0 ? 0 : slice, trigVel, 0, gate * m_sp16); return; }
     double a = m_bound[0], b = m_bound[m_nSlices];
     if (slice >= 0 && mode == 1)
     {
@@ -196,6 +269,7 @@ void Sampler::Trigger(int slice)
     v.dec = decayMs > 0.f ? expf(logf(0.001f) / (decayMs * 0.001f * m_sr)) : 1.f;   // -60 dB after decayMs
     v.choke = 1.f; v.chokeStep = 0.f;
     v.vel = trigVel;
+    v.hold = -1.0;
     v.age = ++m_clock;
     v.active = true;
     m_lastSlice = slice;
@@ -221,6 +295,12 @@ void Sampler::Render(float *l, float *r, int n)
         if (!v.active) continue;
         for (int i = 0; i < n; ++i)
         {
+            if (v.hold >= 0.0 && (v.hold -= 1.0) < 0.0)    // KEYS: the gate's end, a 120 ms release
+            {
+                v.attacking = false;
+                float d = expf(logf(0.001f) / (0.12f * m_sr));
+                if (d < v.dec) v.dec = d;
+            }
             if (v.attacking) { v.env += v.att; if (v.env >= 1.f) { v.env = 1.f; v.attacking = false; } }
             else v.env *= v.dec;
             double left = v.inc > 0 ? v.stop - v.pos : v.pos - v.stop;
@@ -278,6 +358,35 @@ void Sampler::Overview(uint8_t *out, int cols) const
         int v = (int)(m / peak * 255.f + 0.5f);
         out[c] = (uint8_t)(v > 255 ? 255 : v);
     }
+}
+
+// ---- KEYS: an electric piano multisample, 8 roots a major third apart (C2 .. A#4), soft then hard: 16 zones of
+// 0.75 s. Two-operator FM (a tine), the hard layer's index higher; the higher notes decay faster, as a real one's do.
+void Sampler::MakeMultiDemo()
+{
+    const int zl = (int)(0.75f * m_sr);
+    int len = 16 * zl;
+    if (len > m_cap) len = m_cap;
+    for (int i = 0; i < len; ++i) m_ram[i] = 0.f;
+    for (int z = 0; z < 16; ++z)
+    {
+        const int note = 36 + 4 * (z % 8), at = z * zl;
+        const bool hard = z >= 8;
+        const float f = 440.f * powf(2.f, (note - 69) / 12.f);
+        const float dk = 1.6f + 0.06f * (note - 36), idx = hard ? 2.4f : 0.9f, amp = hard ? 0.6f : 0.42f;
+        for (int i = 0; i < zl && at + i < len; ++i)
+        {
+            const float t = i / m_sr, e = expf(-t * dk) * (1.f - expf(-t * 1500.f));
+            const float m = idx * expf(-t * (5.f + 0.1f * (note - 36))) * sinf(6.2831853f * f * t);
+            float x = sinf(6.2831853f * f * t + m) + 0.15f * sinf(6.2831853f * 2.f * f * t) * expf(-t * 3.f);
+            if (hard) x += 0.2f * sinf(6.2831853f * 14.f * f * t) * expf(-t * 60.f);      // the tine's bark
+            const float fade = i > zl - 256 ? (zl - i) / 256.f : 1.f;
+            m_ram[at + i] = amp * x * e * fade;
+        }
+    }
+    SetLength(len);
+    start = 0.f; end = 1.f; mode = 2; slices = 16; autoSlice = false; keyRoot = 36; keySpan = 4; layers = 2;
+    Update();
 }
 
 // ---- the demo break: one bar of 16ths at 120 BPM (2 s)

@@ -66,6 +66,8 @@ float fl_wave_cfg_get(int k);
 float fl_smp_get(int key);
 void fl_smp_sel(int i);
 void fl_smp_demo_kind(int k);
+void fl_smp_note(int note, float vel);
+int fl_smp_zone(int note, float vel);
 void fl_drum_sel(int i);
 void fl_drum_set(int voice, int key, float v);
 float fl_drum_get(int voice, int key);

@@ -30,6 +30,8 @@ static const char *const kBeadsSrc[] = {"the mix", "track 1", "track 2", "track 
 static const char *const kBeadsSeed[] = {"density", "osc notes", "16ths", "its lane"};
 static const char *const kVoiceName[] = {"kick", "snare", "closed hat", "open hat"};
 static const char *const kPatternName[] = {"root", "octaves", "root-fifth", "arp"};
+static const char *const kKeysPattern[] = {"root", "up", "up-down", "random"};		// a sampler in KEYS: the chord
+static bool SmpKeys (int t) { fl_smp_sel (t == 3); bool k = fl_smp_get (6) > 1.5f; fl_smp_sel (0); return k; }	// track t's sampler in KEYS
 static const char *const kModalPattern[] = {"root", "up", "up-down", "random"};
 static const char *const kModalModel[] = {"modal", "string", "strings"};
 // track 7's exciters (k): bow, blow, strike levels and contour
@@ -617,6 +619,7 @@ void CKernel::HandleKey (char c)
 		}
 		else if (IsBass (t)) fl_trk_set (t + 1, 29, (float) (((int) fl_trk_get (t + 1, 29) + 1) % 4));
 		else if (t == 6) fl_trk_set (7, 57, (float) (((int) fl_trk_get (7, 57) + 1) % 4));
+		else if ((t == 1 || t == 3) && SmpKeys (t)) { fl_smp_sel (t == 3); fl_smp_set (35, (float) (((int) fl_smp_get (35) + 1) % 4)); fl_smp_sel (0); }
 		else if (IsDrums (t)) fl_drum_set (m_nDrumVoice, 0, fl_drum_get (m_nDrumVoice, 0) > 0.5f ? 0.f : 1.f);
 		else return;
 		nShow = ScreenTrack;
@@ -630,6 +633,10 @@ void CKernel::HandleKey (char c)
 		}
 		else if (IsBass (t)) fl_trk_set (t + 1, 28, (float) ClampI ((int) fl_trk_get (t + 1, 28) + (c == 'O' ? 1 : -1), -2, 2));
 		else if (t == 6) fl_trk_set (7, 56, (float) ClampI ((int) fl_trk_get (7, 56) + (c == 'O' ? 1 : -1), -2, 2));
+		else if ((t == 1 || t == 3) && SmpKeys (t))
+		{
+			fl_smp_sel (t == 3); fl_smp_set (34, (float) ClampI ((int) fl_smp_get (34) + (c == 'O' ? 1 : -1), -2, 2)); fl_smp_sel (0);
+		}
 		else return;
 		nShow = ScreenTrack;
 		break;
@@ -645,8 +652,15 @@ void CKernel::HandleKey (char c)
 			break;
 		}
 		if (t != 1 && t != 3) return;
-		fl_smp_sel (t == 3); fl_smp_demo (); fl_smp_sel (0);
-		m_pSmpName[t == 3] = t == 3 ? "mallets" : "demo break";
+		{
+			// the track's demo, then the e-piano multisample (KEYS), and back
+			const bool multi = m_pSmpName[t == 3][0] != 'e';
+			fl_smp_sel (t == 3);
+			if (multi) { fl_smp_demo_kind (2); fl_smp_set (2, 0.f); fl_smp_set (14, 0.f); }
+			else { fl_smp_demo (); fl_smp_set (6, 1.f); fl_smp_set (16, t == 1 ? 1.f : 0.f); }
+			fl_smp_sel (0);
+			m_pSmpName[t == 3] = multi ? "e-piano multi" : t == 3 ? "mallets" : "demo break";
+		}
 		nShow = ScreenTrack;
 		break;
 	case 'w':
@@ -815,8 +829,9 @@ void CKernel::PrintStatus (void)
 		}
 		else if (t == 1 || t == 3)
 		{
-			fl_smp_sel (t == 3); float pitch = fl_smp_get (2); fl_smp_sel (0);
-			Src.Format ("%s, pitch %d st", m_pSmpName[t == 3], (int) pitch);
+			fl_smp_sel (t == 3); float pitch = fl_smp_get (2), pat = fl_smp_get (35), oct = fl_smp_get (34); fl_smp_sel (0);
+			if (SmpKeys (t)) Src.Format ("%s, KEYS: %s, oct %d, pitch %d st", m_pSmpName[t == 3], kKeysPattern[(int) pat & 3], (int) oct, (int) pitch);
+			else Src.Format ("%s, pitch %d st", m_pSmpName[t == 3], (int) pitch);
 		}
 		else if (IsDrums (t)) Src.Format ("editing the %s (E(%d,%d)+%d)", kVoiceName[m_nDrumVoice], k, n, r);
 		else Src.Format ("%s, oct %d", kPatternName[(int) fl_trk_get (t + 1, 29) & 3], (int) fl_trk_get (t + 1, 28));

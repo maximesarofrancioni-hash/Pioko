@@ -110,8 +110,27 @@ int main(int argc, char **argv)
         fl_bus_set(1, 10, 5.f); fl_bus_set(1, 11, 0.6f); fl_bus_set(1, 7, 0.3f);
         fl_master_set(0, 1.f); fl_master_set(1, 0.35f);
     }
+    if (getenv("MULTI"))      // sampler A in KEYS on the e-piano multisample: MULTI=sequencer (0 lane, 1 Marbles, 2 shift
+    {                         // register, 3 steps), the chord's tones up and down
+        int q = atoi(getenv("MULTI"));
+        fl_smp_sel(0); fl_smp_demo_kind(2); fl_smp_set(10, 1.f); fl_smp_set(35, 2.f); fl_smp_set(36, 3.f);
+        fl_smp_set(11, 16.f); fl_smp_set(12, 5.f); fl_smp_set(13, 0.f); fl_smp_set(3, 0.9f);
+        fl_trk_set(2, 0, 1.f); fl_trk_set(2, 12, 120.f); fl_trk_set(2, 13, 120.f);
+        if (q < 3) fl_smp_set(20, (float)q);
+        else { fl_seq_set(2, 0, 1.f); fl_seq_clear(2); for (int i = 0; i < 16; i += 3) fl_step_set(2, i, 0, 1.f), fl_step_set(2, i, 1, (float)(i % 2 ? 12 : 0)), fl_step_set(2, i, 2, i % 6 ? 0.5f : 0.9f); }
+    }
     if (getenv("OSC2OFF")) { fl_wave_sel(1); fl_wave_cfg(4, 1.f); fl_wave_sel(0); }
     if (getenv("BASSOPEN")) { fl_trk_set(6, 12, 135.f); fl_trk_set(6, 14, 0.f); fl_trk_set(6, 18, 0.f); }
+    const bool noteTest = getenv("NOTETEST") != nullptr;
+    if (noteTest)
+    {
+        for (int w = 0; w < 2; ++w) { fl_wave_sel(w); fl_wave_cfg(4, 1.f); }
+        fl_wave_sel(0);
+        for (int s = 0; s < 2; ++s) { fl_smp_sel(s); fl_smp_set(10, 0.f); }
+        fl_trk_set(3, 0, 0.f); fl_trk_set(6, 0, 0.f); fl_vin_set(0, 0.f); fl_mod_set(3, 0, 0.f);
+        for (int s = 1; s <= 8; ++s) { if (s != 2) fl_slot_set(s, 2, 0.f); for (int k : {4, 5, 7}) fl_slot_set(s, k, 0.f); }
+        fl_smp_sel(0); fl_smp_demo_kind(2); fl_smp_set(36, 3.f); fl_smp_set(2, 0.f); fl_smp_set(14, 0.f); fl_trk_set(2, 12, 135.f); fl_trk_set(2, 13, 135.f);
+    }
     const long frames = (long)(secs * sr);
     std::vector<int16_t> pcm;
     pcm.reserve(frames * 2 + 64);
@@ -131,6 +150,12 @@ int main(int argc, char **argv)
                 float s = (float)(2.0 * fmod(k * 220.0 / sr, 1.0) - 1.0) * 0.3f * expf(-t / (0.08f * sr));
                 fl_in_left()[i] = fl_in_right()[i] = s;
             }
+        if (noteTest && n % (long)(0.5 * sr) < FL_BLOCK)   // NOTETEST: sampler A alone, a note every 0.5 s
+        {
+            static const int N[] = {36, 38, 45, 50, 57, 64, 69, 74, 69, 57};
+            long k = n / (long)(0.5 * sr);
+            if (k < 10) fl_smp_note(N[k], k < 8 ? 0.4f : 0.9f);
+        }
         if (mc) RenderMC(); else fl_render();
         const float *l = fl_left(), *r = fl_right();
         for (int i = 0; i < FL_BLOCK; ++i)

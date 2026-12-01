@@ -645,7 +645,7 @@ void Live (const TUiState &S, unsigned now)
 			memcpy (scr_smp_ov (), fl_smp_overview (cols), (size_t) cols);
 			nLastLen = len; nLastNb = nb; nLastWhich = which;
 		}
-		scr_smp_state (len, Round (fl_smp_get (0) * 1000.f), Round (fl_smp_get (1) * 1000.f), 16, 1, (int) si[4],
+		scr_smp_state (len, Round (fl_smp_get (0) * 1000.f), Round (fl_smp_get (1) * 1000.f), 16, (int) fl_smp_get (6), (int) si[4],
 			       (int) si[5], Round (si[6] * 1000.f));
 		auto P = [] (float v) { return v < 0.f ? -1 : Round (v * 1000.f); };
 		scr_smp_pos (P (si[0]), P (si[1]), P (si[2]), P (si[3]));

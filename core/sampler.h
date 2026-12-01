@@ -9,6 +9,11 @@
 //    previous slice, like an MPC/SP chop; a hit inside the slice already playing lets it run on.
 //  - AUTO slices: onset detection over START..END (energy rise in 5.8 ms hops, high frequencies weighted), the
 //    strongest onsets up to 16 slices; SENS sets the threshold. Slice edges are moved back to just before the hit.
+//  - KEYS (mode 2), a multisample: the slices are key zones, zone i rooted at keyRoot + i * keySpan semitones; a
+//    note plays the zone nearest it, pitched from its root (varispeed), the voices overlapping, held for its gate,
+//    then released. With two layers the first half of the slices is the soft layer and the second the hard one
+//    (velocity 0.6 and up). The lane and the steps play the song's chord (its pattern, octave and the step's
+//    transposition), Marbles and the shift register its tones over two octaves.
 //  - Pitch +-24 semitones + fine +-100 cents, 4-point Hermite interpolation. VARISPEED changes pitch and length
 //    together (tape / SP style); KEEP TIME shifts the pitch and keeps the length (two 40 ms Hann grains, 50% overlap).
 //  - Amp: linear attack, then exponential decay (0 = hold to the end of the region); 2 ms fade at the end.
@@ -25,6 +30,7 @@ public:
     void Init(float *ram, int capacityFrames, float sampleRate);
     void MakeDemo();                      // one bar at 120 BPM, kick / snare / hats
     void MakeKeysDemo();                  // 16 mallet notes, A minor pentatonic, one per 16th (slice = note)
+    void MakeMultiDemo();                 // KEYS: an electric piano, 8 notes a major third apart from C2, 2 layers
 
     // memory
     float *Ram() { return m_ram; }
@@ -44,6 +50,10 @@ public:
     bool autoSlice = true;                // slices at the onsets instead
     float sens = 0.5f;                    // auto: onset sensitivity 0..1
     int order = 0;                        // slice order: 0 the step's slice, 1 random
+    // KEYS: the zones' map, and how the sequencers play it
+    int keyRoot = 48, keySpan = 3, layers = 1;   // zone 0's root (MIDI), semitones between zones, 1 or 2 layers
+    int octave = 0, pattern = 0;          // the chord: -2..2 octaves; 0 root, 1 up, 2 up-down, 3 random tone
+    float gate = 2.f;                     // 16ths (0: to the zone's end)
     bool reverse = false;
     bool on = true;
     int steps = 16, hits = 12, rotate = 0;   // its lane
@@ -55,7 +65,11 @@ public:
     void Trigger(int slice);              // slice < 0: the whole region
     float trigVel = 1.f;                  // the next Trigger's velocity
     // the step sequencer's hit: the slice the lane would play on this step (slice < 0), or that slice
-    void Fire(int step, int bar, double samplesPer16th, int slice, float vel);
+    // (KEYS: slice is the step's transposition; len x the gate)
+    void Fire(int step, int bar, double samplesPer16th, int slice, float vel, float len = 1.f);
+    void Note(int note, float vel, double gateSamples);    // KEYS: a note (MIDI)
+    int Zone(int note, float vel, int *root) const;        // KEYS: the slice a note plays, -1 none
+    int LastNote() const { return m_lastNote; }
 private:
     void Play(int step, int bar, double samplesPer16th);   // the lane's hit: its mode and order
 public:
@@ -95,7 +109,11 @@ private:
         double gAnchor[2] = {0.0, 0.0};
         float gPh[2] = {0.f, 0.f};
         float ratio = 1.f;
+        double hold = -1.0;                   // KEYS: samples to the release, -1 none
     };
+    void ChordNote(int k, float vel, int transpose, double gateSamples);   // KEYS: the chord's tone k (-1 the pattern's)
+    int m_bar = 0, m_count = 0, m_idx = 0, m_dir = 1, m_lastNote = -1;
+    double m_sp16 = 5512.5;
     void Analyse(int a, int b);
     float Read(double pos) const;
 

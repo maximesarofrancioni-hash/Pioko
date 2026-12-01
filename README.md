@@ -141,9 +141,12 @@ e / E      filter 1 resonance -/+       r / R    filter 2 resonance -/+
 p          series / parallel
 
 osc440 (tracks 1, 5)                    samplers (tracks 2, 4)
-n / N      next / previous preset       k        demo (track 2: the break, 4: the mallets)
-y          chords / arp / bass          w        resample 2 bars (from the next downbeat)
-o / O      octave -/+                   j / J    pitch -/+ 1 st
+n / N      next / previous preset       k        demo (track 2: the break, 4: the mallets) >
+y          chords / arp / bass                   the e-piano multisample (KEYS) > the demo
+o / O      octave -/+                   w        resample 2 bars (from the next downbeat)
+                                        j / J    pitch -/+ 1 st
+                                        y        KEYS: the chord: root / up / up-down / random
+                                        o / O    KEYS: octave -/+
 
 drums (track 3)                         bass (track 6)
 a          the next voice               y        root / octaves / root-fifth / arp
@@ -280,7 +283,16 @@ This renders the same engine at 44.1 kHz, as the Pi does, to a WAV file on your 
 detection, up to 16), and each hit plays the slice under its step (or a random one), choking the previous one; one
 shot plays the region. Pitch +-24 st + fine cents (Hermite), varispeed or keep time (two 40 ms grains), attack, decay
 (0 = hold), reverse, 4 voices. Resample records the mix from the next downbeat for 1/2/4 bars. A synthesised one-bar
-break is loaded at boot. Loading files from the SD card is not in the kernel yet (the page loads any audio file).
+break is loaded at boot.
+
+Keys mode makes it a multisample: the slices (equal or at the onsets) are key zones, zone i rooted at a root note plus
+i times a spacing (1-12 semitones); with two velocity layers the first half of the slices is the soft layer and the
+second the hard one (velocity 0.6 and up). A note plays the zone nearest it, pitched from its root (varispeed), the
+voices overlapping, held for a gate (1/32 to 1/2, or to the zone's end) and released over 120 ms. The Euclid lane
+and the steps play the song's chord on it (root, up, up-down or random tones, an octave, the steps' notes
+transposing), Marbles and the shift register its tones over two octaves; the page's keyboard plays it, lower on a
+key harder. The e-piano multisample (8 notes a major third apart from C2, soft and hard: FM tines, the higher notes
+decaying faster) shows it; any sample recorded as a chain of notes maps the same way. Loading files from the SD card is not in the kernel yet (the page loads any audio file).
 
 ## License
 
