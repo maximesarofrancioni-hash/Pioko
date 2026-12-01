@@ -284,8 +284,9 @@ void TripHop()
     SendFx(0.6f, 0.4f, 0.6f, 4.f, 0.4f, 0.4f, 0.5f);
 }
 
-// 126 BPM: an acid line - the bass on the shift register through a resonant diode ladder with a snappy envelope and
-// glide - over a 909-ish kit, an acid stab now and then
+// 126 BPM: an acid line - the bass on its own steps through a resonant diode ladder with a snappy envelope: octave
+// jumps, accents that open the filter (locked cutoff and envelope), slides into the next note, a step only every
+// other bar and a retrig fill every fourth - over a 909-ish kit, an acid stab now and then
 void Acid()
 {
     Start(126.f, 52.f, chords::kAcid);
@@ -300,11 +301,32 @@ void Acid()
     fl_trk_set(6, 2, 2.f);                  // the shift register plays it
     fl_mod_set(0, 0, 16.f); fl_mod_set(0, 1, 0.12f); fl_mod_set(0, 2, 2.f); fl_mod_set(0, 3, 0.f); fl_mod_set(0, 4, 0.f);
     Vcf(6, 6, 17, 50.f, 0.78f, 135.f, 0.f, 40.f, 170.f, 1.6f, false);
-    fl_trk_set(6, 1, 0.6f);
+    fl_trk_set(6, 1, 0.7f);
     Vinyl(false, 64, 0, 0, 0.f, 0.f);
     Ins(6, 0, 1, 0.35f, 0.6f, 0.8f);        // the acid line driven
     Sends(6, 0.f, 0.2f); Sends(1, 0.25f, 0.f);
     SendFx(0.5f, 0.6f, 0.5f, 3.f, 0.35f, 0.6f, 0.5f);
+    // the line, on track 6's steps: note (semitones over the root), accent, length (x the gate; over 1.4 it slides
+    // into the next), condition (stepseq.h), retrigs
+    struct S { int on, note; float vel, len; int cond, rt; };
+    static const S kLine[16] = {
+        {1, 0, 1.f, 0.6f, 0, 0}, {0, 0, 0, 0, 0, 0},      {1, 12, 0.6f, 0.6f, 0, 0}, {1, 0, 0.6f, 0.6f, 0, 0},
+        {1, 10, 1.f, 0.6f, 0, 0}, {0, 0, 0, 0, 0, 0},     {1, 7, 0.6f, 1.6f, 0, 0},  {1, 12, 0.7f, 0.6f, 0, 0},
+        {1, 0, 1.f, 0.6f, 0, 0}, {1, 3, 0.6f, 0.6f, 0, 0}, {0, 0, 0, 0, 0, 0},       {1, 15, 0.7f, 1.6f, 0, 0},
+        {1, 12, 1.f, 0.6f, 0, 0}, {1, 0, 0.6f, 0.6f, 0, 0}, {1, 7, 0.6f, 0.6f, 5, 0}, {1, 10, 0.8f, 0.6f, 10, 2},
+    };
+    fl_seq_set(6, 0, 1.f);
+    for (int i = 0; i < 16; ++i)
+    {
+        const S &k = kLine[i];
+        fl_step_set(6, i, 0, (float)k.on); fl_step_set(6, i, 1, (float)k.note); fl_step_set(6, i, 2, k.on ? k.vel : 0.8f);
+        fl_step_set(6, i, 3, k.on ? k.len : 1.f); fl_step_set(6, i, 5, (float)k.cond); fl_step_set(6, i, 6, (float)k.rt);
+        if (k.on && k.vel >= 0.99f)         // an accent: the filter opens, its envelope deeper
+        {
+            fl_step_set(6, i, 10, 2012.f); fl_step_set(6, i, 20, 62.f);
+            fl_step_set(6, i, 11, 2018.f); fl_step_set(6, i, 21, 52.f);
+        }
+    }
 }
 
 // 100 BPM, swung: the modal voice struck like a marimba on the lofi 9th chords, up and down, over a soft pad, a

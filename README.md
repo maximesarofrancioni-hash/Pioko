@@ -45,7 +45,8 @@ Tonverk: its bus tracks, a third send, multisampled machines and the per-step pa
 the e-piano on jazzy 9ths, mallet chops on the shift register), Deep house (122, four on the floor, supersaw stabs,
 an octave bass), Dub techno (118, one chord stab thrown into Beads' echoes), Ambient (64, a pad drifting with Tides,
 glass bells and mallets on Marbles, a big Beads cloud), Trip hop (82, the break slowed down, a glass lead on the shift
-register), Acid (126, the bass on the shift register through a resonant diode ladder), Modal (100, the modal voice
+register), Acid (126, an acid line on the bass's own steps through a resonant diode ladder: accents that open the filter
+with parameter locks, slides, a step every other bar, a retrig fill every fourth), Modal (100, the modal voice
 struck like a marimba on the lofi 9ths, up and down, over a soft pad). Their tracks use the inserts and sends (the dub
 chord into a long dark delay, the house and boom bap kits compressed, the acid line driven, the trip hop break half
 crushed). Each starts from the engine's

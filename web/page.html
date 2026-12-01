@@ -702,7 +702,8 @@ function setTrack(t){if(OSCT(t)&&typeof useLane==='function')useLane(t===5?1:0);
  ['s-osc','s-sampler'].forEach(id=>$(id).querySelectorAll(':scope>:not(.tx)').forEach(e=>e.hidden=TXT(t)));
  document.querySelectorAll('.tx').forEach(e=>e.hidden=!TXT(t));
  if(typeof txRender==='function')txRender();
- if(curSec==='seq'||curSec==='gen'){const show=secsOf(curSec);document.querySelectorAll('section.sec').forEach(x=>x.hidden=!show.includes(x.id))}
+ if(curSec==='seq'||curSec==='gen'){const show=secsOf(curSec);document.querySelectorAll('section.sec').forEach(x=>x.hidden=!show.includes(x.id));
+  if(show.includes('s-steps')&&typeof stRender==='function')stRender()}
  if(typeof keyLabels==='function')keyLabels();if(typeof stSegs==='function')stSegs();
  if(typeof buildPanel==='function')buildPanel(curSec);if(sc){scrFilter();scrSAmp();txScreens();if(scrN!==scrFor(curSec))setScreen(scrFor(curSec))}}
 $('track').addEventListener('click',e=>{const b=e.target.closest('button');if(b)selSlot(+b.dataset.v)});
