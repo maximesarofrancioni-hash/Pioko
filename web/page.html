@@ -379,14 +379,17 @@ dialog#settings h3{margin:14px 0 4px;font:700 15px/1 "Barlow Condensed",sans-ser
  <section class="sec" id="s-fx" hidden>
   <div class="wgrid one">
    <div class="wsec" id="tfx"></div>
-   <div class="wsec"><h3>2 · Send A · Reverb</h3><div class="knobs" id="sendA"></div></div>
-   <div class="wsec"><h3>3 · Send B · Delay<span class="sp"></span><button id="dping" aria-pressed="true">Ping-pong</button></h3><div class="knobs" id="sendB"></div></div>
-   <div class="wsec"><h3>4 · Beads<span class="sp"></span><button id="bon" aria-pressed="true">Beads on</button><button id="bfreeze" aria-pressed="false">Freeze</button></h3>
+   <div class="wsec" id="busx"></div>
+   <div class="wsec"><h3>3 · Send A · Reverb</h3><div class="knobs" id="sendA"></div></div>
+   <div class="wsec"><h3>4 · Send B · Delay<span class="sp"></span><button id="dping" aria-pressed="true">Ping-pong</button></h3><div class="knobs" id="sendB"></div></div>
+   <div class="wsec"><h3>5 · Send C · Chorus</h3><div class="knobs" id="sendC"></div></div>
+   <div class="wsec"><h3>6 · Beads<span class="sp"></span><button id="bon" aria-pressed="true">Beads on</button><button id="bfreeze" aria-pressed="false">Freeze</button></h3>
    <div class="vrow"><span class="legend">Quality</span><span class="seg" id="bqual"><button data-v="0">Dirty tape</button><button data-v="1">Clean tape</button><button data-v="2">Vintage</button><button data-v="3" class="on">Digital</button></span>
     <span class="legend">Seed</span><span class="seg" id="bseed"><button data-v="0" class="on">Density</button><button data-v="1">Wave notes</button><button data-v="2">16ths</button><button data-v="3">Lane</button></span></div>
    <div class="vrow"><span class="legend">Input</span><select id="bsrc" aria-label="Beads input"><option value="0">The mix (in place)</option><option value="1">Track 1</option><option value="2">Track 2</option><option value="3">Track 3</option><option value="4">Track 4</option><option value="5">Track 5</option><option value="6">Track 6</option><option value="7">Track 7</option><option value="8">Track 8</option><option value="9">External (line in / mic)</option></select><span class="legend" id="bsrcmsg"></span></div>
    <div class="knobs" id="mk-beads"></div></div>
-   <div class="wsec"><h3>5 · Vinyl Sim · master<span class="sp"></span><button id="von" aria-pressed="true">Vinyl Sim on</button></h3>
+   <div class="wsec"><h3>7 · Master compressor<span class="sp"></span><button id="mon" aria-pressed="false">Compressor off</button></h3><div class="knobs" id="mcomp"></div></div>
+   <div class="wsec"><h3>8 · Vinyl Sim · master<span class="sp"></span><button id="von" aria-pressed="true">Vinyl Sim on</button></h3>
   <div class="vrow">
    <span class="legend">Compressor</span>
    <span class="seg" id="vmode"><button data-m="firmware" class="on">Firmware</button><button data-m="recon">Reconstructed</button></span>
@@ -395,7 +398,7 @@ dialog#settings h3{margin:14px 0 4px;font:700 15px/1 "Barlow Condensed",sans-ser
   <div class="knobs" id="vknobs"></div>
    </div>
   </div>
-  <p class="note">In signal order: the track's two inserts, its level and pan, then its sends to the reverb (Mutable Instruments Rings') and the tempo-synced delay; Beads, a track of its own, on the mix, a track or the external input; then the master through the SP-303's Vinyl Sim (decoded from its firmware, run in an emulation of its effects DSP at 44.1 kHz; the Reconstructed compressor is a fitted model). Each one can be switched off.</p>
+  <p class="note">In signal order: the track's two inserts, its level and pan, then its output - the master or a bus, which sums its tracks through two inserts of its own, its level and pan - and its sends to the reverb (Mutable Instruments Rings'), the tempo-synced delay and the chorus; Beads, a track of its own, on the mix, a track or the external input; then the master: the sends' returns, its compressor, the limit and the SP-303's Vinyl Sim (decoded from its firmware, run in an emulation of its effects DSP at 44.1 kHz; the Reconstructed compressor is a fitted model). The samplers resample the tracks mixed so far, before the buses.</p>
  </section>
  <div class="bottom">
   <p class="foot"><span id="msg"></span> The page keys pick the screen.
@@ -451,6 +454,8 @@ class FL extends AudioWorkletProcessor{
    e.fl_wave_sel(0)}
   else if(d.t==='slot'){e.fl_slot_set(d.s,d.k,d.v);if(d.k===0)this.port.postMessage({t:'slots',S:this.slots(),s:d.s,want:d.v})}
   else if(d.t==='sendfx')e.fl_send_set(d.k,d.key,d.v);
+  else if(d.t==='bus')e.fl_bus_set(d.b,d.k,d.v);
+  else if(d.t==='mst')e.fl_master_set(d.k,d.v);
   else if(d.t==='seq'){e.fl_seq_set(d.s,d.k,d.v);if(d.k===0||d.k===1)this.port.postMessage({t:'steps',s:d.s,D:this.steps(d.s)})}
   else if(d.t==='seqlane'){e.fl_seq_lane(d.s);this.port.postMessage({t:'steps',s:d.s,D:this.steps(d.s)})}
   else if(d.t==='seqclear'){e.fl_seq_clear(d.s);this.port.postMessage({t:'steps',s:d.s,D:this.steps(d.s)})}
@@ -469,9 +474,10 @@ class FL extends AudioWorkletProcessor{
   return {on:e.fl_seq_get(s,0),len:e.fl_seq_get(s,1),speed:e.fl_seq_get(s,2),s:Array.from({length:64},(_,i)=>K.map(k=>e.fl_step_get(s,i,k)))}}
  pat(){const e=this.e;return [0,1,2,3,4,10,11,12,13,14,15,16,17].map(k=>e.fl_pat_get(k))}
  allSteps(){for(let s=1;s<=8;s++)this.port.postMessage({t:'steps',s,D:this.steps(s)});this.port.postMessage({t:'pat',P:this.pat()})}
- slots(){const e=this.e;return Array.from({length:8},(_,s)=>[0,1,2,3,4,5,10,11,12,13,20,21,22,23].map(k=>e.fl_slot_get(s+1,k)))}
+ slots(){const e=this.e;return Array.from({length:8},(_,s)=>[0,1,2,3,4,5,10,11,12,13,20,21,22,23,6,7].map(k=>e.fl_slot_get(s+1,k)))}
  snap(){const e=this.e,R=(n,f)=>Array.from({length:n},(_,i)=>f(i)),S={};
-  S.slots=this.slots();S.pat=this.pat();S.lfo=[1,2,3,4,5,6,7,8].map(s=>[0,1].map(n=>[0,1,2,3,4,5,6].map(k=>e.fl_lfo_get(s,n,k))));this.patCh=e.fl_pat_get(5);S.steps=[1,2,3,4,5,6,7,8].map(s=>this.steps(s));S.fill=e.fl_seq_get(0,9);S.send=[R(3,k=>e.fl_send_get(0,k)),R(5,k=>e.fl_send_get(1,k))];
+  S.slots=this.slots();S.pat=this.pat();S.lfo=[1,2,3,4,5,6,7,8].map(s=>[0,1].map(n=>[0,1,2,3,4,5,6].map(k=>e.fl_lfo_get(s,n,k))));this.patCh=e.fl_pat_get(5);S.steps=[1,2,3,4,5,6,7,8].map(s=>this.steps(s));S.fill=e.fl_seq_get(0,9);S.send=[R(3,k=>e.fl_send_get(0,k)),R(5,k=>e.fl_send_get(1,k)),R(3,k=>e.fl_send_get(2,k))];
+  S.bus=[1,2].map(b=>[2,3,4,5,7,10,11,12,13,20,21,22,23].map(k=>e.fl_bus_get(b,k)));S.mst=R(4,k=>e.fl_master_get(k));
   S.bpm=e.fl_get(4);S.swing=e.fl_get(7);
   e.fl_wave_sel(0);S.w=R(600,i=>e.fl_wave_get(i));S.wc=R(9,k=>e.fl_wave_cfg_get(k));S.wp=e.fl_lane_preset(0);
   e.fl_wave_sel(1);S.w2=R(600,i=>e.fl_wave_get(i));S.wc2=R(9,k=>e.fl_wave_cfg_get(k));S.wp2=e.fl_lane_preset(1);e.fl_wave_sel(0);
@@ -742,6 +748,7 @@ function showSec(k,noScreen){curSec=k;if(typeof buildPanel==='function')buildPan
  const show=secsOf(k);document.querySelectorAll('section.sec').forEach(x=>x.hidden=!show.includes(x.id));keyLabels();
  if(show.includes('s-steps')&&typeof stRender==='function')stRender();
  if(k==='lfo'&&typeof lfoRender==='function')lfoRender();
+ if(k==='fx'&&typeof busRender==='function'){tfxRender();busRender()}
  if(!noScreen&&scrN!==scrFor(k))setScreen(scrFor(k))}
 // after the track or its sequencer changes: the SEQ / GEN page follows
 function seqChanged(){keyLabels();if(curSec==='seq'||curSec==='gen')showSec(curSec)}
@@ -1332,7 +1339,7 @@ function lfoLive(o){if(!sc||!o||scrN!==21)return;const a=o[curSlot-1],L=LFOS[cur
 // ---- the slots (a Tonverk's tracks): which instance each plays, its inserts, level, pan, sends (fl_slot_*)
 // instances: 1 osc A, 2 sampler A, 3 drums A, 4 sampler B, 5 osc B, 6 bass A, 7 modal, 8 Beads, 9 drums B, 10 bass B
 const KIND=[0,1,2,3,2,1,4,5,6,3,4],MACH=['—','Osc','Sampler','Drums','Bass','Modal','Beads'];
-const SLOT=[null,...Array.from({length:8},(_,i)=>({inst:i+1,kind:KIND[i+1],level:1,pan:0,send:[0,0],ins:[{type:0,p:[.5,.5,1]},{type:0,p:[.5,.5,1]}]}))];
+const SLOT=[null,...Array.from({length:8},(_,i)=>({inst:i+1,kind:KIND[i+1],level:1,pan:0,send:[0,0,0],out:0,ins:[{type:0,p:[.5,.5,1]},{type:0,p:[.5,.5,1]}]}))];
 let curSlot=1;
 function slotLabels(){$('track').innerHTML=SLOT.slice(1).map((S,i)=>`<button data-v="${i+1}"${i+1===curSlot?' class="on"':''}>${i+1} ${MACH[S.kind]}${S.inst===9||S.inst===10||S.inst===4||S.inst===5?' 2':''}</button>`).join('')}
 // the machine row: the track's lit; a machine with no free instance (both in other tracks) greyed out
@@ -1340,7 +1347,7 @@ function machRow(){const S=SLOT[curSlot];$('mach').querySelectorAll('button').fo
   used=SLOT.filter((x,i)=>x&&i!==curSlot&&x.kind===k).length;b.classList.toggle('on',k===S.kind);b.disabled=k!==S.kind&&used>=n;
   b.title=b.disabled?'In use: tracks '+SLOT.map((x,i)=>x&&x.kind===k?i:0).filter(Boolean).join(' and '):''})}
 function selSlot(s){if(s!==curSlot){stSel=0;stPage=0}curSlot=s;machRow();if(curSec==='lfo'&&typeof lfoRender==='function')setTimeout(lfoRender);setTrack(SLOT[s].inst);if(typeof tfxRender==='function')tfxRender()}
-function applySlots(A){A.forEach((a,i)=>{const S=SLOT[i+1];S.kind=a[0];S.inst=a[1];S.level=a[2];S.pan=a[3];S.send=[a[4],a[5]];
+function applySlots(A){A.forEach((a,i)=>{const S=SLOT[i+1];S.kind=a[0];S.inst=a[1];S.level=a[2];S.pan=a[3];S.send=[a[4],a[5],a[15]];S.out=a[14];
   S.ins[0].type=a[6];S.ins[0].p=[a[7],a[8],a[9]];S.ins[1].type=a[10];S.ins[1].p=[a[11],a[12],a[13]]});slotLabels();machRow()}
 $('mach').addEventListener('click',e=>{const b=e.target.closest('button');if(b&&!b.disabled&&+b.dataset.v!==SLOT[curSlot].kind)send({t:'slot',s:curSlot,k:0,v:+b.dataset.v})});
 // a machine change came back: the slot's new instance (switched on), or why not
@@ -1362,16 +1369,35 @@ function tfxKnobs(){const S=SLOT[curSlot],K={};
  K.pan=tfxKnob('tfpn','Pan',-1,1,.01,()=>SLOT[curSlot].pan,v=>{SLOT[curSlot].pan=v;slotSend(3,v)},v=>Math.abs(v)<.005?'C':(v<0?'L ':'R ')+Math.round(Math.abs(v)*100),{bi:1});
  K.sa=tfxKnob('tfsa','Send A · reverb',0,1,.01,()=>SLOT[curSlot].send[0],v=>{SLOT[curSlot].send[0]=v;slotSend(4,v)},pct);
  K.sb=tfxKnob('tfsb','Send B · delay',0,1,.01,()=>SLOT[curSlot].send[1],v=>{SLOT[curSlot].send[1]=v;slotSend(5,v)},pct);
+ K.sc=tfxKnob('tfsc','Send C · chorus',0,1,.01,()=>SLOT[curSlot].send[2],v=>{SLOT[curSlot].send[2]=v;slotSend(7,v)},pct);
  return K}
 let TFK=null;
 function tfxRender(){const S=SLOT[curSlot];TFK=tfxKnobs();const K=TFK;
  $('tfx').innerHTML=`<h3>1 · Track ${curSlot} · ${MACH[S.kind]}</h3>`+S.ins.map((I,j)=>`<div class="vrow"><span class="legend">Insert ${j+1}</span><span class="seg" id="tfi${j}">${INS.map((x,i)=>`<button data-v="${i}"${i===I.type?' class="on"':''}>${x.n}</button>`).join('')}</span></div>${I.type?`<div class="knobs" id="tfk${j}"></div>`:''}`).join('')
-  +`<div class="vrow"><span class="legend">Level, pan, sends</span></div><div class="knobs" id="tfm"></div>`;
+  +`<div class="vrow"><span class="legend">Output</span>${tseg('tfout',['Master','Bus 1','Bus 2'],S.out)}</div><div class="vrow"><span class="legend">Level, pan, sends</span></div><div class="knobs" id="tfm"></div>`;
  const kn=(h,l)=>l.forEach(k=>encoder($(h),k,k=>k.set(k.v)));
  [0,1].forEach(j=>{if(S.ins[j].type)kn('tfk'+j,[0,1,2].map(i=>K['i'+j+i]));
   $('tfi'+j).addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const t=+b.dataset.v,I=SLOT[curSlot].ins[j];if(t===I.type)return;I.type=t;slotSend(10+10*j,t);
    I.p=[[.5,.5,1],[.3,.7,1],[.4,.2,1],[.6,.2,0],[.3,.5,.5],[.4,.4,1]][t].slice();tfxRender();if(curSec==='fx')buildPanel('fx')})});
- kn('tfm',[K.lvl,K.pan,K.sa,K.sb]);tfxScreen()}
+ kn('tfm',[K.lvl,K.pan,K.sa,K.sb,K.sc]);
+ $('tfout').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;SLOT[curSlot].out=+b.dataset.v;slotSend(6,+b.dataset.v);tfxRender();busRender()});tfxScreen()}
+// ---- the buses (fl_bus_*): the one shown, its inserts, level, pan, sends; the tracks on it
+const BUS=[null,...[1,2].map(()=>({level:1,pan:0,send:[0,0,0],ins:[{type:0,p:[.5,.5,1]},{type:0,p:[.5,.5,1]}]}))];
+let busSel=1;
+const busSend=(k,v)=>send({t:'bus',b:busSel,k,v});
+function busRender(){const B=BUS[busSel],on=SLOT.map((x,i)=>x&&x.out===busSel?i:0).filter(Boolean);
+ $('busx').innerHTML=`<h3>2 · Bus<span class="sp"></span>${tseg('bsel',['Bus 1','Bus 2'],busSel-1)}</h3><div class="vrow"><span class="legend">${on.length?'Tracks '+on.join(', '):'No track on it yet: pick it as a track\'s output'}</span></div>`
+  +B.ins.map((I,j)=>`<div class="vrow"><span class="legend">Insert ${j+1}</span><span class="seg" id="bxi${j}">${INS.map((x,i)=>`<button data-v="${i}"${i===I.type?' class="on"':''}>${x.n}</button>`).join('')}</span></div>${I.type?`<div class="knobs" id="bxk${j}"></div>`:''}`).join('')
+  +`<div class="vrow"><span class="legend">Level, pan, sends</span></div><div class="knobs" id="bxm"></div>`;
+ const kn=(h,l)=>l.forEach(k=>encoder($(h),k,k=>k.set(k.v)));
+ B.ins.forEach((I,j)=>{if(I.type)kn('bxk'+j,[0,1,2].map(i=>tfxKnob('bx'+j+i,INS[I.type].p[i],0,1,.01,()=>BUS[busSel].ins[j].p[i],v=>{BUS[busSel].ins[j].p[i]=v;busSend(11+10*j+i,v)},INSF(I.type,i))));
+  $('bxi'+j).addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const t=+b.dataset.v;if(t===I.type)return;I.type=t;busSend(10+10*j,t);
+   I.p=[[.5,.5,1],[.3,.7,1],[.4,.2,1],[.6,.2,0],[.3,.5,.5],[.4,.4,1]][t].slice();busRender()})});
+ kn('bxm',[tfxKnob('bxl','Level',0,1.5,.01,()=>BUS[busSel].level,v=>{BUS[busSel].level=v;busSend(2,v)},pct),
+  tfxKnob('bxp','Pan',-1,1,.01,()=>BUS[busSel].pan,v=>{BUS[busSel].pan=v;busSend(3,v)},v=>Math.abs(v)<.005?'C':(v<0?'L ':'R ')+Math.round(Math.abs(v)*100),{bi:1}),
+  ...[0,1,2].map(j=>tfxKnob('bxs'+j,'Send '+'ABC'[j]+' · '+['reverb','delay','chorus'][j],0,1,.01,()=>BUS[busSel].send[j],v=>{BUS[busSel].send[j]=v;busSend([4,5,7][j],v)},pct))]);
+ $('bsel').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;busSel=+b.dataset.v+1;busRender()})}
+function busFromSnap(A){A.forEach((a,i)=>{const B=BUS[i+1];B.level=a[0];B.pan=a[1];B.send=[a[2],a[3],a[4]];B.ins[0].type=a[5];B.ins[0].p=[a[6],a[7],a[8]];B.ins[1].type=a[9];B.ins[1].p=[a[10],a[11],a[12]]});busRender()}
 // the FX page's encoders: line 1 insert 1 (its type, then its controls), line 2 insert 2
 const INSS=['OFF','DRV','CRS','FLT','CHO','CMP'];
 function tfxFooter(){if(!TFK)tfxRender();const K=TFK,S=SLOT[curSlot],L=(j,i)=>INS[S.ins[j].type].p[i].slice(0,3).toUpperCase();
@@ -1382,7 +1408,7 @@ function tfxFooter(){if(!TFK)tfxRender();const K=TFK,S=SLOT[curSlot],L=(j,i)=>IN
  return [typ(0),I(0,0),I(0,1),I(0,2),typ(1),I(1,0),I(1,1),I(1,2)]}
 function tfxScreen(){if(!sc)return;const S=SLOT[curSlot],e=sc.e,P=v=>Math.round(v*100);
  S.ins.forEach((I,j)=>e.scr_tfx_ins(j,I.type,P(I.p[0]),P(I.p[1]),P(I.p[2])));e.scr_tfx_mix(P(S.level),P(S.pan),P(S.send[0]),P(S.send[1]));
- if(scrN===19)mscreen('TRACK '+curSlot+' FX',MACH[S.kind].toUpperCase()+' > '+S.ins.map(I=>INS[I.type].n.toUpperCase()).join(' > '),
+ if(scrN===19)mscreen('TRACK '+curSlot+' FX',MACH[S.kind].toUpperCase()+' > '+S.ins.map(I=>INS[I.type].n.toUpperCase()).join(' > ')+(S.out?' > BUS '+S.out:''),
   [['LVL',P(S.level)],['PAN',Math.abs(S.pan)<.005?'C':(S.pan<0?'L':'R')+P(Math.abs(S.pan))],['REV',P(S.send[0])],['DLY',P(S.send[1])]])}
 // the sends
 const SFX={rev:[.6,.6,.7],dly:[3,.45,.55,.6,1]};
@@ -1393,8 +1419,16 @@ const sfxD=[tfxKnob('sd0','Time',0,8,1,()=>Math.max(0,DLYT.indexOf(SFX.dly[0])),
  tfxKnob('sd1','Feedback',0,.95,.01,()=>SFX.dly[1],v=>{SFX.dly[1]=v;send({t:'sendfx',k:1,key:1,v})},pct),tfxKnob('sd2','Tone',0,1,.01,()=>SFX.dly[2],v=>{SFX.dly[2]=v;send({t:'sendfx',k:1,key:2,v})},pct),
  tfxKnob('sd3','Return',0,1,.01,()=>SFX.dly[3],v=>{SFX.dly[3]=v;send({t:'sendfx',k:1,key:3,v})},pct)];
 sfxK.forEach(k=>encoder($('sendA'),k,k=>k.set(k.v)));sfxD.forEach(k=>encoder($('sendB'),k,k=>k.set(k.v)));
+SFX.cho=[.35,.5,.6];
+const sfxC=[['Rate',v=>(0.05*60**v).toFixed(2)+' Hz'],['Depth',pct],['Return',pct]].map(([l,f],i)=>tfxKnob('sc'+i,l,0,1,.01,()=>SFX.cho[i],v=>{SFX.cho[i]=v;send({t:'sendfx',k:2,key:i,v})},f));
+sfxC.forEach(k=>encoder($('sendC'),k,k=>k.set(k.v)));
+const MST={on:0,p:[.3,.5,1]};
+const mstK=[['Amount',pct],['Speed',pct],['Mix',pct]].map(([l,f],i)=>tfxKnob('mc'+i,l,0,1,.01,()=>MST.p[i],v=>{MST.p[i]=v;send({t:'mst',k:i+1,v})},f));
+mstK.forEach(k=>encoder($('mcomp'),k,k=>k.set(k.v)));
+function mstShow(){$('mon').textContent='Compressor '+(MST.on?'on':'off');$('mon').setAttribute('aria-pressed',!!MST.on)}
+$('mon').addEventListener('click',()=>{MST.on=MST.on?0:1;send({t:'mst',k:0,v:MST.on});mstShow()});
 $('dping').addEventListener('click',()=>{SFX.dly[4]=SFX.dly[4]?0:1;$('dping').setAttribute('aria-pressed',!!SFX.dly[4]);$('dping').textContent=SFX.dly[4]?'Ping-pong':'Stereo';send({t:'sendfx',k:1,key:4,v:SFX.dly[4]})});
-function sendsFromSnap(A){SFX.rev=A[0].slice();SFX.dly=A[1].slice();[...sfxK,...sfxD].forEach(k=>{k.v=k.get();k.draw&&k.draw()});
+function sendsFromSnap(A){SFX.rev=A[0].slice();SFX.dly=A[1].slice();if(A[2])SFX.cho=A[2].slice();[...sfxK,...sfxD,...(typeof sfxC!=='undefined'?sfxC:[])].forEach(k=>{k.v=k.get();k.draw&&k.draw()});
  $('dping').setAttribute('aria-pressed',!!SFX.dly[4]);$('dping').textContent=SFX.dly[4]?'Ping-pong':'Stereo'}
 // the second drum machine (instance 9) and bass (10): as 3 and 6
 const DR=t=>t===3||t===9,BS=t=>t===6||t===10,DI=t=>t===9?1:0;
@@ -1640,7 +1674,8 @@ function applySnap(S,sceneI){
  [[TX[6],d6],[TX[10],d10]].forEach(([T,dd])=>Object.assign(T,{on:dd[0]>.5?1:0,level:dd[1],seq:dd[2],vcf:vc(dd,10),wave:dd[20],sub:dd[21],glide:dd[22],atk:dd[23],dec:dd[24],sus:dd[25],rel:dd[26],gate:dd[27],oct:dd[28],pat:dd[29],steps:dd[30],hits:dd[31],rot:dd[32]}));
  Object.assign(T4,{on:s1[10]>.5?1:0,level:s1[3],seq:s1[20],vcf:vc(s1,21),pitch:s1[2],pmode:s1[15],start:s1[0],end:s1[1],atk:s1[4],dec:s1[5],steps:s1[11],hits:s1[12],rot:s1[13]});
  if(sceneI>=0){T4.demo=1;T4.name='MALLETS'}
- applySlots(S.slots);sendsFromSnap(S.send);patShow(S.pat);
+ applySlots(S.slots);sendsFromSnap(S.send);patShow(S.pat);busFromSnap(S.bus);
+ MST.on=S.mst[0]>.5?1:0;MST.p=S.mst.slice(1);mstK.forEach(k=>{k.v=k.get();k.draw&&k.draw()});mstShow();
  S.lfo.forEach((L,i)=>L.forEach((a,n)=>Object.assign(LFOS[i+1][n],{dest:a[0],shape:a[1],rate:a[2],sync:a[3]>.5?1:0,depth:a[4],retrig:a[5]>.5?1:0,phase:a[6]})));if(curSec==='lfo')lfoRender();S.steps.forEach((D,i)=>STEPS[i+1]=stFrom(D));stFill(!!S.fill);
  {const b=S.m[3],T8=TX[8];Object.assign(T8,{on:b[0]>.5?1:0,seq:b[11]|0,src:b[12]|0,level:b[13],steps:b[14],hits:b[15],rot:b[16]});$('bsrc').value=T8.src}
  const d7=S.t7,T7=TX[7];Object.assign(T7,{on:d7[0]>.5?1:0,level:d7[1],seq:d7[2]});Object.entries(EK).forEach(([f,k])=>T7[f]=d7[k]);

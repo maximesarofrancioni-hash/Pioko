@@ -9,6 +9,8 @@ rings::Reverb s_reverb;
 uint16_t s_revBuf[32768];
 const int kDly = 65536;				// the delay's memory: 1.49 s at 44.1 kHz
 float s_dly[2][kDly];
+const int kCho = 4096;				// the chorus's memory: 93 ms
+float s_cho[2][kCho];
 
 inline float Clamp (float x, float lo, float hi) { return x < lo ? lo : x > hi ? hi : x; }
 inline float ExpMap (float u, float lo, float hi) { return lo * powf (hi / lo, Clamp (u, 0.f, 1.f)); }
@@ -144,6 +146,7 @@ void SendFx::Init (float sampleRate)
 	m_sr = sampleRate;
 	memset (s_revBuf, 0, sizeof s_revBuf);
 	memset (s_dly, 0, sizeof s_dly);
+	memset (s_cho, 0, sizeof s_cho);
 	s_reverb.Init (s_revBuf);
 }
 
@@ -212,4 +215,36 @@ void SendFx::Process (float *aL, float *aR, float *bL, float *bR, float *outL, f
 		}
 		if (inB <= 1e-6f && pk < 1e-5f && ++m_dlyQuiet > kSleep) m_dlyOn = false;
 	}
+}
+
+void SendFx::ProcessChorus (const float *cL, const float *cR, float *outL, float *outR, int n)
+{
+	float in = 0.f;
+	for (int i = 0; i < n; i++) in = fmaxf (in, fmaxf (fabsf (cL[i]), fabsf (cR[i])));
+	if (in > 1e-6f) { m_choOn = true; m_choQuiet = 0; }
+	if (!m_choOn) return;
+	const float rate = ExpMap (choRate, 0.05f, 3.f) / m_sr, depth = (0.5f + 7.5f * Clamp (choDepth, 0.f, 1.f)) * 0.001f * m_sr;
+	const float base = 0.012f * m_sr;
+	float pk = 0.f;
+	for (int i = 0; i < n; i++)
+	{
+		m_choPh += rate; if (m_choPh >= 1.f) m_choPh -= 1.f;
+		s_cho[0][m_choW] = cL[i]; s_cho[1][m_choW] = cR[i];
+		float o[2] = {0.f, 0.f};
+		for (int c = 0; c < 2; c++)
+			for (int v = 0; v < 3; v++)			// three taps a third of a cycle apart, the sides in quadrature
+			{
+				const float ph = m_choPh + v / 3.f + c * 0.25f;
+				const float d = base + depth * 0.5f * (1.f + sinf (6.2831853f * ph));
+				float rp = (float) m_choW - d;
+				if (rp < 0.f) rp += (float) kCho;
+				const int i0 = (int) rp; const float f = rp - (float) i0;
+				const float *b = s_cho[c];
+				o[c] += (b[i0 & (kCho - 1)] + (b[(i0 + 1) & (kCho - 1)] - b[i0 & (kCho - 1)]) * f) * 0.4f;
+			}
+		m_choW = (m_choW + 1) & (kCho - 1);
+		outL[i] += o[0] * choReturn; outR[i] += o[1] * choReturn;
+		pk = fmaxf (pk, fabsf (o[0]));
+	}
+	if (in <= 1e-6f && pk < 1e-5f && ++m_choQuiet > (int) (m_sr / n)) m_choOn = false;
 }

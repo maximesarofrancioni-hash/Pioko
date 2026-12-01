@@ -95,6 +95,10 @@ float fl_pat_get(int key);
 void fl_pat_copy(int from, int to);
 void fl_pat_clear(int p);
 void fl_lfo_set(int s, int n, int key, float v);
+void fl_bus_set(int b, int key, float v);
+float fl_bus_get(int b, int key);
+void fl_master_set(int key, float v);
+float fl_master_get(int key);
 float fl_lfo_get(int s, int n, int key);
 
 #ifdef __cplusplus

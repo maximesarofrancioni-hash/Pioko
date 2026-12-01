@@ -9,7 +9,8 @@
 //                 speed (slow .. fast), mix (parallel)
 //   Send A, the reverb: Mutable Instruments Rings' (MIT, unmodified: Griesinger / Dattorro, 4 diffusers and a loop
 //   of two all-pass and delay stages): size, tone, return. Send B, the delay: stereo, ping-pong or not, its time in
-//   16ths of the song's tempo (up to 1.5 s), feedback, tone (a low pass in the loop), return.
+//   16ths of the song's tempo (up to 1.5 s), feedback, tone (a low pass in the loop), return. Send C, the chorus: an
+//   ensemble of three swept delays a side (rate, depth, return).
 #pragma once
 #include <stdint.h>
 
@@ -37,8 +38,11 @@ public:
 	// the delay
 	float dlyTime = 3.f, dlyFeedback = 0.45f, dlyTone = 0.55f, dlyReturn = 0.6f;	// time: 16ths
 	bool dlyPing = true;
+	// the chorus (send C): an ensemble, three swept delays a side, wet only
+	float choRate = 0.35f, choDepth = 0.5f, choReturn = 0.6f;
 
 	void Init (float sampleRate);
+	void ProcessChorus (const float *cL, const float *cR, float *outL, float *outR, int n);	// its return added to out
 	// the send buses in (a, b: their stereo sums), their returns added to out
 	void Process (float *aL, float *aR, float *bL, float *bR, float *outL, float *outR, int n, float bpm);
 	bool Busy (void) const { return m_revOn || m_dlyOn; }
@@ -49,4 +53,7 @@ private:
 	int m_revQuiet = 0, m_dlyQuiet = 0;		// blocks under -100 dB with nothing sent: then skipped
 	float m_dlyT = 0.f, m_dlyLp[2] = {};
 	int m_dlyW = 0;
+	bool m_choOn = false;
+	int m_choQuiet = 0, m_choW = 0;
+	float m_choPh = 0.f;
 };

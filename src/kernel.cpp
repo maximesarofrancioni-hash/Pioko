@@ -58,6 +58,7 @@ CKernel::CKernel (void)
 	m_nTrack (0),
 	m_nFxFocus (0),
 	m_nStep (0),
+	m_nFxTarget (0),
 	m_nDrumVoice (0),
 	m_nExciter (0),
 	m_nScene (0),
@@ -508,6 +509,19 @@ void CKernel::HandleKey (char c)
 		break;
 	}
 	case '/': case '<': case '>': case 'I': case 'K': FxKey (c); nShow = ScreenTFx; break;
+	case '|':			// the track's output: the master > bus 1 > bus 2
+		fl_slot_set (m_nSlot, 6, (float) (((int) fl_slot_get (m_nSlot, 6) + 1) % 3));
+		nShow = ScreenTFx;
+		break;
+	case '`':			// the FX keys on: the track > bus 1 > bus 2
+		m_nFxTarget = (m_nFxTarget + 1) % 3;
+		nShow = ScreenTFx;
+		break;
+	case '~':			// the master compressor on / off
+		fl_master_set (0, fl_master_get (0) > 0.5f ? 0.f : 1.f);
+		m_Logger.Write (FromKernel, LogNotice, "Master compressor %s", fl_master_get (0) > 0.5f ? "on" : "off");
+		nShow = ScreenTFx;
+		break;
 	// the track's step sequencer: # on / off (turned on empty, it takes the lane), ; : the step, ' its trig,
 	// _ + its transposition (the drums: the next voice set; the sampler: its slice), " its condition
 	case 'X': case 'Y':		// LFO 1: the next control it moves (X) / the next shape (Y)
@@ -684,7 +698,7 @@ void CKernel::HandleKey (char c)
 void CKernel::UiState (TUiState &S)
 {
 	S.bPlaying = m_bPlaying; S.nTrack = m_nTrack; S.nSlot = m_nSlot; S.nFxFocus = m_nFxFocus; S.nDrumVoice = m_nDrumVoice;
-	S.nStep = m_nStep;
+	S.nStep = m_nStep; S.nFxTarget = m_nFxTarget;
 	S.pScene = pyoko_scene_name (m_nScene);
 	S.pSmpName[0] = m_pSmpName[0]; S.pSmpName[1] = m_pSmpName[1];
 }
@@ -844,7 +858,9 @@ void CKernel::PrintHelp (void)
 		"Beads (8): [ ] input (mix, tracks 1-7, external), q seeds (density/notes/16ths/lane), f/F time, g/G size, "
 		"e/E density, r/R feedback, { } dry/wet, a/A reverb, j/J pitch, o/O level, p freeze, k quality");
 	m_Logger.Write (FromKernel, LogNotice,
-		"Track FX: I / K insert 1 / 2 type, / the next control (inserts, level, pan, sends, the reverb and delay), < > change it");
+		"Track FX: I / K insert 1 / 2 type, / the next control (inserts, level, pan, sends, the reverb, delay, chorus, "
+		"LFO 1, the master compressor), < > change it, | the track's output (master / bus 1 / bus 2), ` the FX keys on the "
+		"track / bus 1 / bus 2, ~ the master compressor on / off");
 	m_Logger.Write (FromKernel, LogNotice,
 		"Steps: # on/off (from the lane), ; : step -/+, ' trig, _ + transpose (drums: voices; sampler: slice), \" condition, "
 		"P the next pattern (A-D, from the next bar) | LFO 1: X the control it moves, Y its shape, / < > its rate and depth");
@@ -864,23 +880,26 @@ void CKernel::SelectSlot (int nSlot)
 // the track FX: '/' steps through the controls, '<' '>' change the one in focus; I / K the inserts' types
 void CKernel::FxKey (char c)
 {
-	// focus: 0-2 insert 1, 3-5 insert 2, 6 level, 7 pan, 8 / 9 sends, 10-12 the reverb, 13-16 the delay, 17 / 18 LFO 1's
-	// rate (synced) and depth
-	enum { kFocus = 19 };
-	const int s = m_nSlot;
+	// focus: 0-2 insert 1, 3-5 insert 2, 6 level, 7 pan, 8 / 9 sends A / B, 10-12 the reverb, 13-16 the delay, 17 / 18
+	// LFO 1's rate (synced) and depth, 19 send C, 20 the chorus's return, 21 the master compressor's amount.
+	// The inserts, level, pan and sends are the track's, or the bus's when ` chose one (m_nFxTarget).
+	enum { kFocus = 22 };
+	const int s = m_nSlot, b = m_nFxTarget;
+	auto get = [s, b] (int key) { return b ? fl_bus_get (b, key) : fl_slot_get (s, key); };
+	auto set = [s, b] (int key, float v) { if (b) fl_bus_set (b, key, v); else fl_slot_set (s, key, v); };
 	if (c == 'I' || c == 'K')
 	{
 		const int key = c == 'I' ? 10 : 20;
-		fl_slot_set (s, key, (float) (((int) fl_slot_get (s, key) + 1) % 6));
+		set (key, (float) (((int) get (key) + 1) % 6));
 		return;
 	}
 	if (c == '/') { m_nFxFocus = (m_nFxFocus + 1) % kFocus; return; }
 	const float d = c == '>' ? 1.f : -1.f;
 	const int f = m_nFxFocus;
-	if (f < 6) { const int key = (f < 3 ? 11 : 21) + f % 3; fl_slot_set (s, key, Clamp (fl_slot_get (s, key) + 0.05f * d, 0.f, 1.f)); }
-	else if (f == 6) fl_slot_set (s, 2, Clamp (fl_slot_get (s, 2) + 0.05f * d, 0.f, 1.5f));
-	else if (f == 7) fl_slot_set (s, 3, Clamp (fl_slot_get (s, 3) + 0.1f * d, -1.f, 1.f));
-	else if (f < 10) fl_slot_set (s, f - 4, Clamp (fl_slot_get (s, f - 4) + 0.05f * d, 0.f, 1.f));
+	if (f < 6) { const int key = (f < 3 ? 11 : 21) + f % 3; set (key, Clamp (get (key) + 0.05f * d, 0.f, 1.f)); }
+	else if (f == 6) set (2, Clamp (get (2) + 0.05f * d, 0.f, 1.5f));
+	else if (f == 7) set (3, Clamp (get (3) + 0.1f * d, -1.f, 1.f));
+	else if (f < 10) set (f - 4, Clamp (get (f - 4) + 0.05f * d, 0.f, 1.f));
 	else if (f < 13) fl_send_set (0, f - 10, Clamp (fl_send_get (0, f - 10) + 0.05f * d, 0.f, 1.f));
 	else if (f == 13)
 	{
@@ -892,6 +911,9 @@ void CKernel::FxKey (char c)
 	}
 	else if (f < 17) fl_send_set (1, f - 13, Clamp (fl_send_get (1, f - 13) + 0.05f * d, 0.f, f == 14 ? 0.95f : 1.f));
 	else if (f == 17) fl_lfo_set (s, 0, 2, Clamp (fl_lfo_get (s, 0, 2) + d, 0.f, 9.f));
-	else fl_lfo_set (s, 0, 4, Clamp (fl_lfo_get (s, 0, 4) + 0.05f * d, -1.f, 1.f));
+	else if (f == 18) fl_lfo_set (s, 0, 4, Clamp (fl_lfo_get (s, 0, 4) + 0.05f * d, -1.f, 1.f));
+	else if (f == 19) set (7, Clamp (get (7) + 0.05f * d, 0.f, 1.f));
+	else if (f == 20) fl_send_set (2, 2, Clamp (fl_send_get (2, 2) + 0.05f * d, 0.f, 1.f));
+	else fl_master_set (1, Clamp (fl_master_get (1) + 0.05f * d, 0.f, 1.f));
 }
 

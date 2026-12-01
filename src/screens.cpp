@@ -436,30 +436,42 @@ void TFxScreen (const TUiState &S, unsigned now)
 {
 	static const char *const kType[6] = { "OFF", "DRIVE", "CRUSH", "FILTER", "CHORUS", "COMP" };
 	static const char *const kMach[7] = { "-", "OSC", "SAMPLER", "DRUMS", "BASS", "MODAL", "BEADS" };
-	static const char *const kFocus[17] = { "1A", "1B", "1C", "2A", "2B", "2C", "LVL", "PAN", "REV", "DLY",
-						"RSZ", "RTN", "RRT", "DTM", "DFB", "DTN", "DRT" };
-	const int s = S.nSlot;
-	auto P = [s] (int k) { return Round (fl_slot_get (s, k) * 100.f); };
-	const int t1 = (int) fl_slot_get (s, 10) % 6, t2 = (int) fl_slot_get (s, 20) % 6;
+	static const char *const kFocus[22] = { "1A", "1B", "1C", "2A", "2B", "2C", "LVL", "PAN", "REV", "DLY",
+						"RSZ", "RTN", "RRT", "DTM", "DFB", "DTN", "DRT", "LR1", "LD1", "CHO", "CRT", "MCP" };
+	const int s = S.nSlot, b = S.nFxTarget;
+	auto G = [s, b] (int k) { return b ? fl_bus_get (b, k) : fl_slot_get (s, k); };
+	auto P = [&G] (int k) { return Round (G (k) * 100.f); };
+	const int t1 = (int) G (10) % 6, t2 = (int) G (20) % 6;
 	scr_tfx_ins (0, t1, P (11), P (12), P (13));
 	scr_tfx_ins (1, t2, P (21), P (22), P (23));
 	scr_tfx_mix (P (2), P (3), P (4), P (5));
 	char title[16], sub[48], *p = title;
-	p = Cat (p, "TRACK "); p = Int (p, s, false); p = Cat (p, " FX");
+	if (b) { p = Cat (p, "BUS "); p = Int (p, b, false); p = Cat (p, " FX"); }
+	else { p = Cat (p, "TRACK "); p = Int (p, s, false); p = Cat (p, " FX"); }
 	MText (0, title);
-	p = sub; p = Cat (p, kMach[(int) fl_slot_get (s, 0) % 7]); p = Cat (p, " > "); p = Cat (p, kType[t1]); p = Cat (p, " > "); p = Cat (p, kType[t2]);
+	p = sub;
+	if (!b) { p = Cat (p, kMach[(int) fl_slot_get (s, 0) % 7]); p = Cat (p, " > "); }
+	p = Cat (p, kType[t1]); p = Cat (p, " > "); p = Cat (p, kType[t2]);
+	const int out = b ? 0 : (int) fl_slot_get (s, 6);
+	p = Cat (p, out ? (out == 1 ? " > BUS 1" : " > BUS 2") : " > MASTER");
+	if (fl_master_get (0) > 0.5f) p = Cat (p, " C");
 	MText (1, sub);
 	// the focus and the next three, with their values
 	for (int i = 0; i < 4; i++)
 	{
-		const int f = (S.nFxFocus + i) % 17;
+		const int f = (S.nFxFocus + i) % 22;
 		int v;
 		if (f < 6) v = P ((f < 3 ? 11 : 21) + f % 3);
 		else if (f < 10) v = P (f == 6 ? 2 : f == 7 ? 3 : f - 4);
 		else if (f < 13) v = Round (fl_send_get (0, f - 10) * 100.f);
-		else v = f == 13 ? Round (fl_send_get (1, 0) * 10.f) : Round (fl_send_get (1, f - 13) * 100.f);
+		else if (f < 17) v = f == 13 ? Round (fl_send_get (1, 0) * 10.f) : Round (fl_send_get (1, f - 13) * 100.f);
+		else if (f == 17) v = Round (fl_lfo_get (s, 0, 2));
+		else if (f == 18) v = Round (fl_lfo_get (s, 0, 4) * 100.f);
+		else if (f == 19) v = P (7);
+		else if (f == 20) v = Round (fl_send_get (2, 2) * 100.f);
+		else v = Round (fl_master_get (1) * 100.f);
 		char l[8]; char *q = l; q = Cat (q, i == 0 ? ">" : ""); q = Cat (q, kFocus[f]);
-		FootInt (i, l, v, f == 7);
+		FootInt (i, l, v, f == 7 || f == 18);
 	}
 	FootInt (4, "LVL", P (2)); FootInt (5, "PAN", P (3), true); FootInt (6, "REV", P (4)); FootInt (7, "DLY", P (5));
 	(void) now;

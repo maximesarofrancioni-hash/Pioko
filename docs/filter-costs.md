@@ -143,6 +143,12 @@ is off costs nothing.
 Routing every track through its own buffer, its inserts, level, pan and sends changed no sample of the eight scenes
 (16-bit output) before they were given effects.
 
+The buses, send C and the master compressor: a bus that no track uses is skipped, one in use costs its two inserts
+and a mix of its buffer; the chorus send is skipped like the others while silent (three interpolated taps a side
+when on); the master compressor is the insert's compressor on the mix, and costs nothing when off. Deep house (30 s,
+the master compressed) renders in the same time as before within this PC's noise. The six scenes without them are
+unchanged sample for sample; with them on, the four-core split still equals one core, one block later.
+
 ## The Pi 4's cores
 
 Each 32-frame block: core 0 runs the sequencing (`fl_render_begin`), then three jobs (`fl_render_job`) run at once -

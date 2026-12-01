@@ -13,9 +13,12 @@ page (see [Browser version](#browser-version)). Both run the same engine, `core/
 
 ```
             SEQ (per track: Euclid | Marbles | shift register | steps), on the song's chords
-Track 1-8:  MACHINE -> INSERT 1 -> INSERT 2 -> level, pan --+--------------------> MIX -> limiter -> Vinyl Sim
-                                                            +-> send A: reverb --+
-                                                            +-> send B: delay  --+
+Track 1-8:  MACHINE -> INSERT 1 -> INSERT 2 -> level, pan -+-> (BUS 1 / 2: 2 inserts, level, pan, sends) -+
+                                                           |                                             v
+                                                           +---------------------------------------> MIX -> master
+                                                           +-> send A: reverb --+                        compressor ->
+                                                           +-> send B: delay  --+--> into the mix         limiter ->
+                                                           +-> send C: chorus --+                         Vinyl Sim
 MACHINE, one per track, from the instances there are:
   OSC      osc440, 16 voices           -> VCF (2 sst filters, per voice) -> AMP (env 2)     2 (A, B)
   SAMPLER  slicing, resampling the mix -> VCF (2 sst filters)            -> AMP (att/dec)   2
@@ -40,6 +43,11 @@ picked plays from the next bar, the steps still in time with the song; a chain o
 each for its length in bars (its longest step track's). Copy to makes a variation of the one playing; Clear empties
 it. The sounds are the scene's: a pattern changes what plays, not how it sounds.
 
+**Buses and the master**: a track's output is the master or bus 1 / 2; a bus sums its tracks through two inserts of
+its own, its level and pan, and sends of its own. Three sends: A the reverb, B the delay, C a chorus (an ensemble of
+three swept delays a side). The master: the sends' returns, a compressor (off by default), the limit, the Vinyl Sim.
+The samplers resample the tracks mixed so far, before the buses; Beads on the mix hears it all.
+
 **LFOs**: two per track, each on any control a step can lock (the machine's main controls, its inserts' and sends'):
 sine, triangle, saw up and down, square, sample & hold, smooth random; synced to the tempo (1/16 to 4 bars) or free
 (Hz); depth (either way, a share of the control's range), phase, free-running or restarted on each of the track's
@@ -53,8 +61,8 @@ its settings. The samplers render after the other tracks, so each resamples ever
 Tonverk: its bus tracks, a third send, multisampled machines and the per-step parameter locks.
 
 **Scenes** (`core/scenes.cpp`, the same on the Pi and the page): Lofi hip hop (78 BPM), Boom bap (90, an analog kit,
-the e-piano on jazzy 9ths, mallet chops on the shift register), Deep house (122, four on the floor, supersaw stabs,
-an octave bass), Dub techno (118, one chord stab thrown into Beads' echoes, its filter swept by an LFO), Ambient (64, a pad drifting with Tides,
+the e-piano on jazzy 9ths, mallet chops on the shift register, the kit and bass glued on a bus), Deep house (122, four on the floor, supersaw stabs,
+an octave bass, the master compressed), Dub techno (118, one chord stab thrown into Beads' echoes, its filter swept by an LFO), Ambient (64, a pad drifting with Tides,
 glass bells and mallets on Marbles, a big Beads cloud), Trip hop (82, the break slowed down, a glass lead on the shift
 register), Acid (126, an acid line on the bass's own steps through a resonant diode ladder: accents that open the filter
 with parameter locks, slides, a step every other bar, a retrig fill every fourth; a variation, pattern B, chained
@@ -168,6 +176,9 @@ _ / +      its transposition (drums: the next set of voices; sampler: its slice)
 "          its condition
 P          the next pattern (A-D), from the next bar
 X / Y      LFO 1: the next control it moves / its shape (its rate and depth: / and < >)
+|          the track's output: the master > bus 1 > bus 2
+`          the FX keys (I K / < >) on: the track > bus 1 > bus 2
+~          the master compressor on / off
 
 track FX (the TRACK FX screen)
 I / K      insert 1 / 2: off > drive > bit crusher > filter > chorus > compressor

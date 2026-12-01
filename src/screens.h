@@ -17,6 +17,7 @@ struct TUiState
 					// modal, Beads, drums 2, bass 2
 	int nFxFocus;			// the track FX control the keys change (kernel.cpp's FxKey)
 	int nStep;			// the step the step keys edit
+	int nFxTarget;			// what the track FX keys edit: 0 the track, 1 / 2 bus 1 / 2
 	int nDrumVoice;			// 0 kick, 1 snare, 2 closed hat, 3 open hat
 	const char *pScene;		// the scene loaded last
 	const char *pSmpName[2];	// what each sampler holds

@@ -201,6 +201,9 @@ void BoomBap()
     Ins(3, 0, 5, 0.45f, 0.35f, 1.f);        // the kit compressed
     Sends(1, 0.2f, 0.f); Sends(4, 0.15f, 0.2f);
     SendFx(0.5f, 0.4f, 0.6f, 3.f, 0.35f, 0.45f, 0.5f);
+    // the kit and the bass on bus 1, glued by a slow compressor
+    fl_slot_set(3, 6, 1.f); fl_slot_set(6, 6, 1.f);
+    fl_bus_set(1, 10, 5.f); fl_bus_set(1, 11, 0.3f); fl_bus_set(1, 12, 0.25f); fl_bus_set(1, 13, 1.f);
 }
 
 // 122 BPM: four on the floor, a synthetic clap on 2 and 4, open hats on the off-beats, supersaw chord stabs on the
@@ -223,6 +226,7 @@ void DeepHouse()
     fl_trk_set(3, 1, 0.5f);
     Sends(1, 0.2f, 0.25f);                  // the stabs into a dotted-eighth delay
     SendFx(0.55f, 0.6f, 0.6f, 3.f, 0.4f, 0.55f, 0.5f);
+    fl_master_set(1, 0.12f); fl_master_set(2, 0.5f); fl_master_set(3, 0.7f); fl_master_set(0, 1.f);   // the master compressed
 }
 
 // 118 BPM: one chord stab, mostly Cm9, short and dark, its filter opening and closing over four bars (an LFO), thrown

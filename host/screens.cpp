@@ -39,7 +39,7 @@ int main(int argc, char **argv)
     fl_init(44100.f);
     pyoko_scene_load(scene);
     TUiState S = {};
-    S.bPlaying = true; S.nTrack = 0; S.nSlot = 1; S.nFxFocus = 0; S.nStep = 2; S.nDrumVoice = 0; S.pScene = pyoko_scene_name(scene);
+    S.bPlaying = true; S.nTrack = 0; S.nSlot = 1; S.nFxFocus = 0; S.nStep = 2; S.nFxTarget = 0; S.nDrumVoice = 0; S.pScene = pyoko_scene_name(scene);
     S.pSmpName[0] = "demo break"; S.pSmpName[1] = "mallets";
     printf("scene %s\n", S.pScene);
 

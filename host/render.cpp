@@ -104,6 +104,12 @@ int main(int argc, char **argv)
         fl_slot_set(7, 3, 0.5f); fl_slot_set(7, 5, 0.3f);
         printf("slot 7 plays instance %d\n", (int)fl_slot_get(7, 1));
     }
+    if (getenv("BUSTEST"))    // the drums and both samplers on bus 1, compressed, with some chorus; the master compressor
+    {
+        for (int s : {2, 3, 4}) fl_slot_set(s, 6, 1.f);
+        fl_bus_set(1, 10, 5.f); fl_bus_set(1, 11, 0.6f); fl_bus_set(1, 7, 0.3f);
+        fl_master_set(0, 1.f); fl_master_set(1, 0.35f);
+    }
     if (getenv("OSC2OFF")) { fl_wave_sel(1); fl_wave_cfg(4, 1.f); fl_wave_sel(0); }
     if (getenv("BASSOPEN")) { fl_trk_set(6, 12, 135.f); fl_trk_set(6, 14, 0.f); fl_trk_set(6, 18, 0.f); }
     const long frames = (long)(secs * sr);

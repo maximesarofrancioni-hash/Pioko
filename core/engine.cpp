@@ -101,7 +101,7 @@ static int rBeadsSlot = 0;
 static float iL[11][kBlock], iR[11][kBlock];
 static bool iOn[11];
 // the master's input, two blocks of it (one being filled while the other may still be processed), and the output
-struct Master { float L[kBlock], R[kBlock], sL[2][kBlock], sR[2][kBlock]; float bpm; };
+struct Master { float L[kBlock], R[kBlock], sL[3][kBlock], sR[3][kBlock]; float bpm; };
 static Master master[2];
 static int k_master = 0;
 static float finL[kBlock], finR[kBlock];
@@ -113,7 +113,14 @@ static float finL[kBlock], finR[kBlock];
 enum Machine { kNone, kMOsc, kMSmp, kMDrums, kMBass, kMModal, kMBeads, kMachines };
 static const int kInstKind[11] = {kNone, kMOsc, kMSmp, kMDrums, kMSmp, kMOsc, kMBass, kMModal, kMBeads, kMDrums, kMBass};
 static const int kNumInst = 10, kNumSlots = 8;
-struct Slot { int inst = 0; float level = 1.f, pan = 0.f, send[2] = {0.f, 0.f}; Insert ins[2]; };
+struct Slot { int inst = 0; float level = 1.f, pan = 0.f, send[3] = {0.f, 0.f, 0.f}; Insert ins[2]; int out = 0; };
+// the buses: a slot's output goes to the master (0) or to bus 1 / 2, which sums its slots, then has its own two
+// inserts, level, pan and sends, into the master
+enum { kBuses = 2 };
+struct Bus { float level = 1.f, pan = 0.f, send[3] = {0.f, 0.f, 0.f}; Insert ins[2]; float L[kBlock], R[kBlock]; bool used = false; };
+static Bus buses[kBuses + 1];
+// the master compressor, before the limit and the Vinyl Sim (an insert of the compressor type)
+static struct { bool on = false; Insert comp; } mst;
 static Slot slots[kNumSlots + 1];      // 1..8
 static int instSlot[kNumInst + 1];     // the slot holding each instance (0: none)
 static void SlotMap() { for (int i = 0; i <= kNumInst; ++i) instSlot[i] = 0; for (int s = 1; s <= kNumSlots; ++s) if (slots[s].inst) instSlot[slots[s].inst] = s; }
@@ -147,7 +154,7 @@ static int PatternBars()
     for (int s = 1; s <= kNumSlots; ++s) { int k = seqs[s].Bars(); if (k > b) b = k; }
     return b;
 }
-static float sendL[2][kBlock], sendR[2][kBlock];
+static float sendL[3][kBlock], sendR[3][kBlock];
 
 #define API extern "C" __attribute__((used, visibility("default")))   // exported from the WebAssembly build
 
@@ -164,7 +171,9 @@ API void fl_init(float sr)
     smp = Sampler(); smp2 = Sampler();
     wave2.mute = true; wave2Quiet = ~0u; g_progression = 0;
     drums.Init(sr, 0); drums2.Init(sr, 1); bass = MonoBass(); bass.Init(sr); bass2 = MonoBass(); bass2.Init(sr); modal.Init(sr);
-    for (int s = 1; s <= kNumSlots; ++s) { Slot &k = slots[s]; k.inst = s; k.level = 1.f; k.pan = 0.f; k.send[0] = k.send[1] = 0.f; k.ins[0].SetType(0); k.ins[1].SetType(0); }
+    for (int s = 1; s <= kNumSlots; ++s) { Slot &k = slots[s]; k.inst = s; k.level = 1.f; k.pan = 0.f; k.send[0] = k.send[1] = k.send[2] = 0.f; k.out = 0; k.ins[0].SetType(0); k.ins[1].SetType(0); }
+    for (Bus &b : buses) { b.level = 1.f; b.pan = 0.f; b.send[0] = b.send[1] = b.send[2] = 0.f; b.ins[0].SetType(0); b.ins[1].SetType(0); b.used = false; }
+    mst.on = false; mst.comp.SetType(Insert::kComp); mst.comp.p[0] = 0.3f; mst.comp.p[1] = 0.5f; mst.comp.p[2] = 1.f;
     SlotMap();
     sendFx.Init(sr);
     for (StepSeq &q : seqs) q.Reset();
@@ -584,7 +593,8 @@ API void fl_render_begin()
     // ---- the slots: each instance renders into its own buffer (the jobs, which can run on several cores), then its
     // slot's inserts, level and pan; then, in a fixed order, into the mix and the sends, or (the slot Beads takes)
     // into Beads alone (fl_render_end). Samplers render last, each resampling the mix so far.
-    for (int k = 0; k < 2; ++k) for (int i = 0; i < kBlock; ++i) sendL[k][i] = sendR[k][i] = 0.f;
+    for (int k = 0; k < 3; ++k) for (int i = 0; i < kBlock; ++i) sendL[k][i] = sendR[k][i] = 0.f;
+    for (Bus &b : buses) { if (b.used) for (int i = 0; i < kBlock; ++i) b.L[i] = b.R[i] = 0.f; b.used = false; }
     rBeadsSlot = Live(8) && beads.on && bdt.src >= 1 && bdt.src <= kNumSlots && bdt.src != instSlot[8] ? bdt.src : 0;
     if (rBeadsSlot) for (int i = 0; i < kBlock; ++i) srcL[i] = srcR[i] = 0.f;
     // osc440 B: rendered while it plays, and for 4 s of tails after it is muted
@@ -606,8 +616,14 @@ static void SlotMix(int s, const float *l, const float *r)
 {
     const Slot &k = slots[s];
     if (s == rBeadsSlot) { for (int i = 0; i < kBlock; ++i) { srcL[i] += l[i]; srcR[i] += r[i]; } return; }
-    for (int i = 0; i < kBlock; ++i) { outL[i] += l[i]; outR[i] += r[i]; }
-    for (int j = 0; j < 2; ++j)
+    if (k.out >= 1 && k.out <= kBuses)          // into its bus (cleared at the block's start)
+    {
+        Bus &b = buses[k.out];
+        if (!b.used) { for (int i = 0; i < kBlock; ++i) b.L[i] = b.R[i] = 0.f; b.used = true; }
+        for (int i = 0; i < kBlock; ++i) { b.L[i] += l[i]; b.R[i] += r[i]; }
+    }
+    else for (int i = 0; i < kBlock; ++i) { outL[i] += l[i]; outR[i] += r[i]; }
+    for (int j = 0; j < 3; ++j)
         if (k.send[j] > 0.f)
             for (int i = 0; i < kBlock; ++i) { sendL[j][i] += l[i] * k.send[j]; sendR[j][i] += r[i] * k.send[j]; }
 }
@@ -693,6 +709,18 @@ API void fl_render_end()
             chain(instSlot[S.id], bufL, bufR, 1.f);
         }
     }
+    // the buses: each its inserts, level, pan, sends, into the mix (after the samplers, before Beads)
+    for (int bi = 1; bi <= kBuses; ++bi)
+    {
+        Bus &b = buses[bi];
+        if (!b.used) continue;
+        for (Insert &in : b.ins) if (in.type) in.Process(b.L, b.R, kBlock, sampleRate);
+        const float gl = b.level * (b.pan > 0.f ? 1.f - b.pan : 1.f), gr = b.level * (b.pan < 0.f ? 1.f + b.pan : 1.f);
+        for (int i = 0; i < kBlock; ++i) { b.L[i] *= gl; b.R[i] *= gr; outL[i] += b.L[i]; outR[i] += b.R[i]; }
+        for (int j = 0; j < 3; ++j)
+            if (b.send[j] > 0.f)
+                for (int i = 0; i < kBlock; ++i) { sendL[j][i] += b.L[i] * b.send[j]; sendR[j][i] += b.R[i] * b.send[j]; }
+    }
     // Beads: on the mix in place (its slot's inserts after it), or on a slot / the external input, through its slot
     if (Live(8) && beads.on)
     {
@@ -722,7 +750,7 @@ API void fl_render_end()
     // the master's input for this block: the mix and the sends (fl_render_master, maybe on another core)
     Master &m = master[k_master = (k_master + 1) & 1];
     for (int i = 0; i < kBlock; ++i) { m.L[i] = outL[i]; m.R[i] = outR[i]; }
-    for (int j = 0; j < 2; ++j) for (int i = 0; i < kBlock; ++i) { m.sL[j][i] = sendL[j][i]; m.sR[j][i] = sendR[j][i]; }
+    for (int j = 0; j < 3; ++j) for (int i = 0; i < kBlock; ++i) { m.sL[j][i] = sendL[j][i]; m.sR[j][i] = sendR[j][i]; }
     m.bpm = clk.bpm;
 }
 
@@ -734,6 +762,8 @@ API void fl_render_master(int k)
 {
     Master &m = master[k & 1];
     sendFx.Process(m.sL[0], m.sR[0], m.sL[1], m.sR[1], m.L, m.R, kBlock, m.bpm);
+    sendFx.ProcessChorus(m.sL[2], m.sR[2], m.L, m.R, kBlock);
+    if (mst.on) mst.comp.Process(m.L, m.R, kBlock, sampleRate);   // the master compressor
     for (int i = 0; i < kBlock; ++i)   // soft limit above 0.8 so the sum stays inside +-1
     {
         float *p[2] = {&m.L[i], &m.R[i]};
@@ -1136,6 +1166,7 @@ API const char *fl_progression_name(int p) { return chords::Name(p); }
 API const char *fl_chord_name(int p, int i) { return chords::ChordName(p, i); }
 
 // ---- the slots (a Tonverk's tracks) and the sends
+// 6 its output (0 the master, 1 / 2 bus 1 / 2), 7 send C (the chorus).
 // fl_slot_set (s, key, v), s 1..8: 0 the machine (0 none, 1 osc440, 2 sampler, 3 drums, 4 bass, 5 modal, 6 Beads: the
 // slot takes a free instance of it, or keeps what it has if none is free), 2 level, 3 pan (-1..1), 4 / 5 sends A / B,
 // 10 insert 1's type (Insert::Type: its defaults), 11-13 its controls, 20 insert 2's type, 21-23 its controls.
@@ -1158,6 +1189,8 @@ API void fl_slot_set(int s, int key, float v)
     case 2: k.level = v < 0.f ? 0.f : v; break;
     case 3: k.pan = v < -1.f ? -1.f : v > 1.f ? 1.f : v; break;
     case 4: case 5: k.send[key - 4] = v < 0.f ? 0.f : v > 1.f ? 1.f : v; break;
+    case 6: k.out = v < 0.f ? 0 : v > kBuses ? kBuses : (int)v; break;
+    case 7: k.send[2] = v < 0.f ? 0.f : v > 1.f ? 1.f : v; break;
     case 10: case 20: k.ins[key / 10 - 1].SetType((int)v); break;
     case 11: case 12: case 13: k.ins[0].p[key - 11] = v; break;
     case 21: case 22: case 23: k.ins[1].p[key - 21] = v; break;
@@ -1172,6 +1205,7 @@ API float fl_slot_get(int s, int key)
     case 0: return (float)kInstKind[k.inst];
     case 1: return (float)k.inst;
     case 2: return k.level; case 3: return k.pan; case 4: case 5: return k.send[key - 4];
+    case 6: return (float)k.out; case 7: return k.send[2];
     case 10: case 20: return (float)k.ins[key / 10 - 1].type;
     case 11: case 12: case 13: return k.ins[0].p[key - 11];
     case 21: case 22: case 23: return k.ins[1].p[key - 21];
@@ -1181,10 +1215,11 @@ API float fl_slot_get(int s, int key)
 // the slot an instance plays in (0: none)
 API int fl_inst_slot(int inst) { return inst >= 1 && inst <= kNumInst ? instSlot[inst] : 0; }
 // the sends: k 0 the reverb (0 size, 1 tone, 2 return), k 1 the delay (0 time in 16ths, 1 feedback, 2 tone, 3 return,
-// 4 ping-pong)
+// 4 ping-pong), k 2 the chorus (0 rate, 1 depth, 2 return)
 API void fl_send_set(int k, int key, float v)
 {
     SendFx &f = sendFx;
+    if (k == 2) { switch (key) { case 0: f.choRate = v; break; case 1: f.choDepth = v; break; case 2: f.choReturn = v; break; } return; }
     if (k == 0) switch (key) { case 0: f.revSize = v; break; case 1: f.revTone = v; break; case 2: f.revReturn = v; break; }
     else switch (key) { case 0: f.dlyTime = v; break; case 1: f.dlyFeedback = v; break; case 2: f.dlyTone = v; break;
                         case 3: f.dlyReturn = v; break; case 4: f.dlyPing = v > 0.5f; break; }
@@ -1192,6 +1227,7 @@ API void fl_send_set(int k, int key, float v)
 API float fl_send_get(int k, int key)
 {
     const SendFx &f = sendFx;
+    if (k == 2) { const float a[3] = {f.choRate, f.choDepth, f.choReturn}; return key >= 0 && key < 3 ? a[key] : 0.f; }
     if (k == 0) { const float a[3] = {f.revSize, f.revTone, f.revReturn}; return key >= 0 && key < 3 ? a[key] : 0.f; }
     const float a[5] = {f.dlyTime, f.dlyFeedback, f.dlyTone, f.dlyReturn, f.dlyPing ? 1.f : 0.f};
     return key >= 0 && key < 5 ? a[key] : 0.f;
@@ -1365,4 +1401,43 @@ API float fl_lfo_get(int s, int n, int key)
     const float k[8] = {(float)L.dest, (float)L.shape, L.rate, L.sync ? 1.f : 0.f, L.depth, L.retrig ? 1.f : 0.f, L.phase, L.out};
     return key >= 0 && key < 8 ? k[key] : 0.f;
 }
+
+// ---- the buses: fl_bus_set (b, key, v), b 1 / 2: 2 level, 3 pan, 4 / 5 / 7 sends A / B / C, 10 / 20 the inserts'
+// types, 11-13 / 21-23 their controls (as fl_slot_set's). The master compressor: fl_master_set (key, v): 0 on,
+// 1 amount, 2 speed, 3 mix (the compressor insert's controls).
+API void fl_bus_set(int bi, int key, float v)
+{
+    if (bi < 1 || bi > kBuses) return;
+    Bus &b = buses[bi];
+    auto u = [](float x) { return x < 0.f ? 0.f : x > 1.f ? 1.f : x; };
+    switch (key)
+    {
+    case 2: b.level = v < 0.f ? 0.f : v; break;
+    case 3: b.pan = v < -1.f ? -1.f : v > 1.f ? 1.f : v; break;
+    case 4: case 5: b.send[key - 4] = u(v); break;
+    case 7: b.send[2] = u(v); break;
+    case 10: case 20: b.ins[key / 10 - 1].SetType((int)v); break;
+    case 11: case 12: case 13: b.ins[0].p[key - 11] = v; break;
+    case 21: case 22: case 23: b.ins[1].p[key - 21] = v; break;
+    }
+}
+API float fl_bus_get(int bi, int key)
+{
+    if (bi < 1 || bi > kBuses) return 0.f;
+    const Bus &b = buses[bi];
+    switch (key)
+    {
+    case 2: return b.level; case 3: return b.pan; case 4: case 5: return b.send[key - 4]; case 7: return b.send[2];
+    case 10: case 20: return (float)b.ins[key / 10 - 1].type;
+    case 11: case 12: case 13: return b.ins[0].p[key - 11];
+    case 21: case 22: case 23: return b.ins[1].p[key - 21];
+    }
+    return 0.f;
+}
+API void fl_master_set(int key, float v)
+{
+    if (key == 0) mst.on = v > 0.5f;
+    else if (key >= 1 && key <= 3) mst.comp.p[key - 1] = v;
+}
+API float fl_master_get(int key) { return key == 0 ? (mst.on ? 1.f : 0.f) : key >= 1 && key <= 3 ? mst.comp.p[key - 1] : 0.f; }
 
