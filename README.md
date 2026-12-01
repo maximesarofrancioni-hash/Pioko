@@ -35,6 +35,11 @@ lane's; the drums: which voices), velocity, length, micro-timing (up to 45 % of 
 to four parameter locks: any of the machine's main controls, its inserts' and its sends', set on the trig and back
 at the next one. Turned on with an empty grid, it takes the track's lane, so it plays on as it was.
 
+**Patterns**: four (A-D), each the eight tracks' steps (on or not, length, speed, every step and its locks). A pattern
+picked plays from the next bar, the steps still in time with the song; a chain of up to eight (A A A B...) plays
+each for its length in bars (its longest step track's). Copy to makes a variation of the one playing; Clear empties
+it. The sounds are the scene's: a pattern changes what plays, not how it sounds.
+
 By default track n plays instance n: 1 osc A, 2 sampler A, 3 drums A, 4 sampler B, 5 osc B, 6 bass A, 7 modal,
 8 Beads; drums B and bass B start free. A track takes a free instance of the machine you pick (if both of a kind are
 in use, it keeps its machine and says which tracks have them); an instance no track holds is not played, and keeps
@@ -46,7 +51,8 @@ the e-piano on jazzy 9ths, mallet chops on the shift register), Deep house (122,
 an octave bass), Dub techno (118, one chord stab thrown into Beads' echoes), Ambient (64, a pad drifting with Tides,
 glass bells and mallets on Marbles, a big Beads cloud), Trip hop (82, the break slowed down, a glass lead on the shift
 register), Acid (126, an acid line on the bass's own steps through a resonant diode ladder: accents that open the filter
-with parameter locks, slides, a step every other bar, a retrig fill every fourth), Modal (100, the modal voice
+with parameter locks, slides, a step every other bar, a retrig fill every fourth; a variation, pattern B, chained
+A A A B), Modal (100, the modal voice
 struck like a marimba on the lofi 9ths, up and down, over a soft pad). Their tracks use the inserts and sends (the dub
 chord into a long dark delay, the house and boom bap kits compressed, the acid line driven, the trip hop break half
 crushed). Each starts from the engine's
@@ -150,6 +156,7 @@ steps (the STEPS screen)
 ; / :      the step -/+                 '        its trig on / off
 _ / +      its transposition (drums: the next set of voices; sampler: its slice)
 "          its condition
+P          the next pattern (A-D), from the next bar
 
 track FX (the TRACK FX screen)
 I / K      insert 1 / 2: off > drive > bit crusher > filter > chorus > compressor
@@ -293,7 +300,7 @@ TRACK FX. SEQ holds the scene buttons and the song's chords: a scene loads in th
 Page keys, left to right: SEQ | GEN | VCF (FILTER) | AMP (ENV) | MOD (TIDES, MATRIX) | FX. SEQ and GEN are one page
 each, for whatever the track uses: GEN shows the track's machine (the osc440 pages - the same for
 osc440 A and B, each keeping its own settings - the sampler's, or the drums', bass's, modal voice's or Beads' panel);
-SEQ the scenes, the chords and the track's lane, with Marbles, the shift register or the step grid under it when one
+SEQ the scenes, the chords, the patterns (A-D, the chain, Copy to, Clear) and the track's lane, with Marbles, the shift register or the step grid under it when one
 of them plays the track (the display and the encoders follow). The grid: click a step to put a trig there or take it
 away and to edit it - its note (or voices, slice), velocity, length, micro-timing, condition, retrigs and four
 parameter locks, each picked from the machine's controls and starting at the value it has now. The header holds tempo, swing and the track.

@@ -463,6 +463,11 @@ void CKernel::HandleKey (char c)
 	case '/': case '<': case '>': case 'I': case 'K': FxKey (c); nShow = ScreenTFx; break;
 	// the track's step sequencer: # on / off (turned on empty, it takes the lane), ; : the step, ' its trig,
 	// _ + its transposition (the drums: the next voice set; the sampler: its slice), " its condition
+	case 'P':			// the next pattern (A-D), from the next bar
+		fl_pat_set (0, (float) (((int) fl_pat_get (0) + 1) % 4));
+		m_Logger.Write (FromKernel, LogNotice, "Pattern %c from the next bar", "ABCD"[(int) fl_pat_get (1) & 3]);
+		nShow = ScreenSteps;
+		break;
 	case '#': case ';': case ':': case '\'': case '_': case '+': case '"':
 	{
 		const int s = m_nSlot, len = (int) fl_seq_get (s, 1);
@@ -737,6 +742,12 @@ void CKernel::PrintStatus (void)
 				t == 2 ? "" : "", fl_filter_name ((int) Vcf (t, 0)), (double) Vcf (t, 2),
 				fl_filter_name ((int) Vcf (t, 1)), (double) Vcf (t, 3));
 	}
+	{
+		CString Ch;
+		for (int i = 0; i < (int) fl_pat_get (3); i++) { CString c; c.Format ("%c", "ABCD"[(int) fl_pat_get (10 + i) & 3]); Ch.Append (c); }
+		m_Logger.Write (FromKernel, LogNotice, "  Pattern %c%s, chain %s %s", "ABCD"[(int) fl_pat_get (0) & 3],
+				fl_pat_get (1) >= 0.f ? " (next bar: another)" : "", (const char *) Ch, fl_pat_get (2) > 0.5f ? "on" : "off");
+	}
 	m_Logger.Write (FromKernel, LogNotice, "  Sends: reverb size %d%% tone %d%% return %d%% | delay %.2g 16ths, feedback %d%%, return %d%%%s",
 			(int) (fl_send_get (0, 0) * 100.f + .5f), (int) (fl_send_get (0, 1) * 100.f + .5f), (int) (fl_send_get (0, 2) * 100.f + .5f),
 			(double) fl_send_get (1, 0), (int) (fl_send_get (1, 1) * 100.f + .5f), (int) (fl_send_get (1, 3) * 100.f + .5f),
@@ -766,7 +777,8 @@ void CKernel::PrintHelp (void)
 	m_Logger.Write (FromKernel, LogNotice,
 		"Track FX: I / K insert 1 / 2 type, / the next control (inserts, level, pan, sends, the reverb and delay), < > change it");
 	m_Logger.Write (FromKernel, LogNotice,
-		"Steps: # on/off (from the lane), ; : step -/+, ' trig, _ + transpose (drums: voices; sampler: slice), \" condition");
+		"Steps: # on/off (from the lane), ; : step -/+, ' trig, _ + transpose (drums: voices; sampler: slice), \" condition, "
+		"P the next pattern (A-D, from the next bar)");
 	m_Logger.Write (FromKernel, LogNotice,
 		"FX: B Beads on/off | V Vinyl Sim on/off, h/H comp, u/U noise, d/D wow, ( ) input dB, - = output dB, "
 		"C compressor firmware/reconstructed");

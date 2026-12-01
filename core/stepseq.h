@@ -24,6 +24,14 @@ struct StepTrig
 	float lockV[4] = {};
 };
 
+// a pattern's content for one track: what StepSeq keeps between patterns
+struct StepPattern
+{
+	bool on = false;
+	int len = 16, speed = 1;
+	StepTrig s[64];
+};
+
 class StepSeq
 {
 public:
@@ -34,6 +42,9 @@ public:
 	StepTrig s[kSteps];
 
 	void Reset (void);		// everything off, the defaults
+	void Save (StepPattern &p) const;
+	void Load (const StepPattern &p);	// a pattern change: its steps, the scheduled trigs dropped
+	int Bars (void) const;		// how many bars its pattern lasts (its length at its speed), 0 when off
 	bool Empty (void) const;
 	// a 16th of the song (g: 16ths since the start), dur16: its length in samples. Schedules the trigs due in it.
 	void Tick (long g, double dur16);

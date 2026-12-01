@@ -286,7 +286,8 @@ void TripHop()
 
 // 126 BPM: an acid line - the bass on its own steps through a resonant diode ladder with a snappy envelope: octave
 // jumps, accents that open the filter (locked cutoff and envelope), slides into the next note, a step only every
-// other bar and a retrig fill every fourth - over a 909-ish kit, an acid stab now and then
+// other bar and a retrig fill every fourth, and a variation (pattern B) every fourth bar - over a 909-ish kit, an
+// acid stab now and then
 void Acid()
 {
     Start(126.f, 52.f, chords::kAcid);
@@ -327,6 +328,18 @@ void Acid()
             fl_step_set(6, i, 11, 2018.f); fl_step_set(6, i, 21, 52.f);
         }
     }
+    // pattern B, the variation: the second half up a fourth, the accents harder, one more slide; chained A A A B
+    fl_pat_copy(0, 1);
+    fl_pat_set(1, 1.f);
+    for (int i = 8; i < 16; ++i) fl_step_set(6, i, 1, fl_step_get(6, i, 1) + 5.f);
+    for (int i = 0; i < 16; ++i)
+        if (fl_step_get(6, i, 10) >= 0.f) { fl_step_set(6, i, 20, 70.f); fl_step_set(6, i, 21, 60.f); }
+    fl_step_set(6, 9, 3, 1.6f);
+    fl_step_set(6, 10, 0, 1.f); fl_step_set(6, 10, 1, 8.f); fl_step_set(6, 10, 2, 0.7f); fl_step_set(6, 10, 3, 0.6f);
+    fl_pat_set(1, 0.f);
+    fl_pat_set(3, 4.f);
+    fl_pat_set(10, 0.f); fl_pat_set(11, 0.f); fl_pat_set(12, 0.f); fl_pat_set(13, 1.f);
+    fl_pat_set(2, 1.f);
 }
 
 // 100 BPM, swung: the modal voice struck like a marimba on the lofi 9th chords, up and down, over a soft pad, a

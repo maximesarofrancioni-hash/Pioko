@@ -81,6 +81,10 @@ void fl_seq_clear(int s);
 void fl_step_set(int s, int i, int key, float v);
 float fl_step_get(int s, int i, int key);
 float fl_lock_get(int s, int code);
+void fl_pat_set(int key, float v);
+float fl_pat_get(int key);
+void fl_pat_copy(int from, int to);
+void fl_pat_clear(int p);
 
 #ifdef __cplusplus
 }

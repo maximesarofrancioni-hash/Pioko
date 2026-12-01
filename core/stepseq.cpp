@@ -10,6 +10,27 @@ void StepSeq::Reset (void)
 	m_n = 0; m_loop = 0; m_pos = -1; m_pre = true; m_rng = 0x2545f491u; m_dur = 0.0;
 }
 
+void StepSeq::Save (StepPattern &p) const
+{
+	p.on = on; p.len = len; p.speed = speed;
+	for (int i = 0; i < kSteps; i++) p.s[i] = s[i];
+}
+
+void StepSeq::Load (const StepPattern &p)
+{
+	on = p.on; len = p.len; speed = p.speed;
+	for (int i = 0; i < kSteps; i++) s[i] = p.s[i];
+	m_n = 0;
+}
+
+int StepSeq::Bars (void) const
+{
+	if (!on) return 0;
+	static const int kNum[4] = {1, 1, 2, 4}, kDen[4] = {2, 1, 1, 1};	// 16ths a step
+	const int sixteenths = len * kNum[speed & 3] / kDen[speed & 3];
+	return (sixteenths + 15) / 16;
+}
+
 bool StepSeq::Empty (void) const
 {
 	for (const StepTrig &t : s) if (t.on) return false;

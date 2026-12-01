@@ -371,6 +371,8 @@ void StepsScreen (const TUiState &S, unsigned now)
 	const int pos = fl_seq_pos (s);
 	scr_steps_at (sel - o, pos >= o && pos < o + 16 ? pos - o : -1);
 	char sub[48], *p = sub;
+	const char pl[3] = { "ABCD"[(int) fl_pat_get (0) & 3], ' ', 0 };
+	p = Cat (p, pl);
 	p = Cat (p, fl_seq_get (s, 0) > 0.5f ? "" : "OFF  "); p = Int (p, len, false); p = Cat (p, " STEPS "); p = Cat (p, kSpd[(int) fl_seq_get (s, 2) & 3]);
 	p = Cat (p, "  STEP "); p = Int (p, sel + 1, false); p = Cat (p, " "); p = Cat (p, kCond[(int) fl_step_get (s, sel, 5) % 20]);
 	MText (0, "STEPS"); MText (1, sub);

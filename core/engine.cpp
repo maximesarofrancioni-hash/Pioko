@@ -112,6 +112,28 @@ static StepSeq seqs[kNumSlots + 1];
 static inline bool StepOn(int inst) { return Live(inst) && seqs[instSlot[inst]].on; }
 static inline bool Seq(int inst) { return Live(inst) && !seqs[instSlot[inst]].on; }   // its own sequencing plays
 static bool beadsStepSeed = false;
+// patterns: the eight tracks' steps, four of them (A-D); seqs[] holds the one playing. A pattern picked takes over at
+// the next bar; a chain plays its patterns in turn, each for its length in bars (its longest step track's)
+enum { kPatterns = 4, kChain = 8 };
+static StepPattern patterns[kPatterns][kNumSlots + 1];
+static struct { int cur = 0, next = -1, chain[kChain] = {0, -1, -1, -1, -1, -1, -1, -1}, chainLen = 1, chainPos = 0, barsLeft = 0;
+                bool chainOn = false; unsigned changes = 0; } pat;
+static void LocksRestore(int s);
+static void PatternGo(int p)
+{
+    if (p < 0 || p >= kPatterns) return;
+    for (int s = 1; s <= kNumSlots; ++s) { seqs[s].Save(patterns[pat.cur][s]); LocksRestore(s); }
+    pat.cur = p;
+    for (int s = 1; s <= kNumSlots; ++s) seqs[s].Load(patterns[p][s]);
+    pat.next = -1;
+    pat.changes++;
+}
+static int PatternBars()
+{
+    int b = 1;
+    for (int s = 1; s <= kNumSlots; ++s) { int k = seqs[s].Bars(); if (k > b) b = k; }
+    return b;
+}
 static float sendL[2][kBlock], sendR[2][kBlock];
 
 #define API extern "C" __attribute__((used, visibility("default")))   // exported from the WebAssembly build
@@ -134,6 +156,8 @@ API void fl_init(float sr)
     sendFx.Init(sr);
     for (StepSeq &q : seqs) q.Reset();
     StepSeq::fill = false;
+    for (auto &P : patterns) for (StepPattern &x : P) x = StepPattern();
+    pat = decltype(pat)();
     ResetTrack(trk); ResetTrack(trk2); ResetTrack(drumTrk); ResetTrack(bassTrk); ResetTrack(drumTrk2); ResetTrack(bassTrk2);
     drumTrk.on = false; bassTrk.on = false; drumTrk2.on = false; bassTrk2.on = false;
     mods::MarblesInit(sr / kBlock);
@@ -336,6 +360,17 @@ API void fl_render()
             }
         }
         beadsLane = Seq(8) && BeadsHit(step);
+        // a bar starts: the pattern picked, or the chain's next when the one playing has lasted its bars
+        if (step == 0)
+        {
+            if (pat.chainOn && pat.chainLen > 1 && pat.next < 0 && --pat.barsLeft <= 0)
+            {
+                pat.chainPos = (pat.chainPos + 1) % pat.chainLen;
+                if (pat.chain[pat.chainPos] != pat.cur) pat.next = pat.chain[pat.chainPos];
+                else pat.barsLeft = PatternBars();
+            }
+            if (pat.next >= 0) { PatternGo(pat.next); pat.barsLeft = PatternBars(); }
+        }
         // the step sequencers: the trigs due in this 16th
         for (int s = 1; s <= kNumSlots; ++s)
             if (seqs[s].on && slots[s].inst) seqs[s].Tick((long)bar * 16 + step, sp16);
@@ -1039,4 +1074,52 @@ API float fl_step_get(int s, int i, int key)
 }
 // the value a lock code has now on slot s's machine (for the page's lock editor)
 API float fl_lock_get(int s, int code) { return s >= 1 && s <= kNumSlots && slots[s].inst ? LockGet(slots[s].inst, code) : 0.f; }
+
+// ---- patterns: fl_pat_set (key, v): 0 pick a pattern (0-3, A-D: it plays from the next bar), 1 the same, at once,
+// 2 the chain on / off (it starts from its first entry at the next bar), 3 the chain's length (1-8), 10-17 its
+// entries (0-3). fl_pat_get: 0 the pattern playing, 1 the one picked (-1 none), 2 chain on, 3 its length, 4 its
+// position, 5 pattern changes so far, 10-17 the entries. fl_pat_copy (from, to), fl_pat_clear (p): the playing one
+// is copied from / cleared in the tracks themselves.
+API void fl_pat_set(int key, float v)
+{
+    const int i = (int)v;
+    switch (key)
+    {
+    case 0: if (i >= 0 && i < kPatterns) pat.next = i == pat.cur ? -1 : i; break;
+    case 1: if (i >= 0 && i < kPatterns && i != pat.cur) PatternGo(i); break;
+    case 2:
+        pat.chainOn = v > 0.5f;
+        if (pat.chainOn) { pat.chainPos = pat.chainLen - 1; pat.barsLeft = 1; pat.next = -1; }
+        break;
+    case 3: pat.chainLen = i < 1 ? 1 : i > kChain ? kChain : i; break;
+    default:
+        if (key >= 10 && key < 10 + kChain) pat.chain[key - 10] = i < 0 ? 0 : i >= kPatterns ? kPatterns - 1 : i;
+        break;
+    }
+}
+API float fl_pat_get(int key)
+{
+    switch (key)
+    {
+    case 0: return (float)pat.cur; case 1: return (float)pat.next; case 2: return pat.chainOn ? 1.f : 0.f;
+    case 3: return (float)pat.chainLen; case 4: return (float)pat.chainPos; case 5: return (float)pat.changes;
+    }
+    return key >= 10 && key < 10 + kChain ? (float)pat.chain[key - 10] : 0.f;
+}
+API void fl_pat_copy(int from, int to)
+{
+    if (from < 0 || from >= kPatterns || to < 0 || to >= kPatterns || from == to) return;
+    StepPattern tmp[kNumSlots + 1];
+    for (int s = 1; s <= kNumSlots; ++s) { if (from == pat.cur) seqs[s].Save(tmp[s]); else tmp[s] = patterns[from][s]; }
+    for (int s = 1; s <= kNumSlots; ++s) { if (to == pat.cur) { LocksRestore(s); seqs[s].Load(tmp[s]); } else patterns[to][s] = tmp[s]; }
+}
+API void fl_pat_clear(int p)
+{
+    if (p < 0 || p >= kPatterns) return;
+    for (int s = 1; s <= kNumSlots; ++s)
+    {
+        if (p == pat.cur) { LocksRestore(s); seqs[s].Load(StepPattern()); }
+        else patterns[p][s] = StepPattern();
+    }
+}
 
