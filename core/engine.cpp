@@ -131,6 +131,7 @@ static StepPattern patterns[kPatterns][kNumSlots + 1];
 static struct { int cur = 0, next = -1, chain[kChain] = {0, -1, -1, -1, -1, -1, -1, -1}, chainLen = 1, chainPos = 0, barsLeft = 0;
                 bool chainOn = false; unsigned changes = 0; } pat;
 static void LocksRestore(int s);
+static void LfoReset();
 static void PatternGo(int p)
 {
     if (p < 0 || p >= kPatterns) return;
@@ -169,6 +170,7 @@ API void fl_init(float sr)
     for (StepSeq &q : seqs) q.Reset();
     StepSeq::fill = false;
     for (auto &P : patterns) for (StepPattern &x : P) x = StepPattern();
+    LfoReset();
     pat = decltype(pat)();
     ResetTrack(trk); ResetTrack(trk2); ResetTrack(drumTrk); ResetTrack(bassTrk); ResetTrack(drumTrk2); ResetTrack(bassTrk2);
     drumTrk.on = false; bassTrk.on = false; drumTrk2.on = false; bassTrk2.on = false;
@@ -273,6 +275,133 @@ static void LocksRestore(int s)
         if (held[s].code[k] >= 0 && Live(held[s].inst)) LockSet(held[s].inst, held[s].code[k], held[s].base[k]);
     for (int &c : held[s].code) c = -1;
 }
+// ---- per-track LFOs: two per slot, on any lockable parameter (the lock codes), around a base that follows the
+// parameter: when its knob or a lock moves it, that is the new centre.
+// A lock code's range (the LFO's depth is a share of it)
+static void CodeRange(int c, float &lo, float &hi)
+{
+    lo = 0.f; hi = 1.f;
+    if (c < 1000) { if (c == 2) hi = 1.5f; else if (c == 3) lo = -1.f; return; }
+    if (c < 2000)
+    {
+        const int id = c - 1000;
+        if (id == 2 || id == 7) { lo = 20.f; hi = 135.f; } else if (id == 6 || id == 11) { lo = -48.f; hi = 72.f; }
+        else if (id == 9) { lo = 1.f; hi = 4.f; } else if (id >= 100 && (id - 100) % 16 == 5) { hi = 63.f; }
+        return;
+    }
+    if (c < 3000)
+    {
+        const int k = c - 2000;
+        if (k == 12 || k == 13) { lo = 20.f; hi = 135.f; } else if (k == 17) { lo = 1.f; hi = 4.f; } else if (k == 18) { lo = -48.f; hi = 72.f; }
+        else if (k == 19 || k == 24) { lo = 10.f; hi = 3000.f; } else if (k == 22) { hi = 500.f; } else if (k == 23) { lo = 0.5f; hi = 500.f; }
+        else if (k == 26) { lo = 5.f; hi = 2000.f; }
+        return;
+    }
+    if (c < 4000)
+    {
+        const int k = c - 3000;
+        if (k == 2) { lo = -24.f; hi = 24.f; } else if (k == 4) { lo = 0.5f; hi = 500.f; } else if (k == 5) { hi = 3000.f; }
+        else if (k == 14) { lo = -100.f; hi = 100.f; }
+        return;
+    }
+    if (c < 5000) { if ((c - 4000) % 20 == 1) { lo = 20.f; hi = 90.f; } return; }
+    if (c - 5000 == 4) { lo = -24.f; hi = 24.f; }
+}
+struct Lfo
+{
+    int dest = -1;          // a lock code; -1 off
+    int shape = 0;          // 0 sine, 1 triangle, 2 saw up, 3 saw down, 4 square, 5 sample & hold, 6 smooth random
+    bool sync = true;       // the rate: synced (an index of kSync) or free (Hz)
+    float rate = 7.f;       // sync: 7 = a bar
+    float depth = 0.f;      // -1..1, of the parameter's range
+    bool retrig = false;    // its phase back to `phase` on each of the track's trigs
+    float phase = 0.f;      // 0..1
+    double ph = 0.0;
+    float rnd[2] = {0.f, 0.f};
+    float out = 0.f;        // -1..1, now
+};
+static const float kSync[10] = {1.f, 2.f, 3.f, 4.f, 6.f, 8.f, 12.f, 16.f, 32.f, 64.f};   // 16ths a cycle
+static Lfo lfos[kNumSlots + 1][2];
+static struct LfoHeld { int code = -1; float base = 0.f, last = 0.f; } lfoHeld[kNumSlots + 1][2];
+static unsigned lfoTrigs[kNumSlots + 1];
+static uint32_t lfoRng = 0x9e3779b9u;
+static unsigned TrigCount(int inst)
+{
+    switch (kInstKind[inst])
+    {
+    case kMOsc: return (inst == 5 ? wave2 : wave).noteOns;
+    case kMSmp: return (inst == 4 ? smp2 : smp).Triggers();
+    case kMDrums: return kDrumInst[inst == 9].d->AllTriggers();
+    case kMBass: return kBassInst[inst == 10].b->Triggers();
+    case kMModal: return modal.Triggers();
+    }
+    return 0;
+}
+static void LfoReset()
+{
+    for (int s = 0; s <= kNumSlots; ++s) for (int k = 0; k < 2; ++k) { lfos[s][k] = Lfo(); lfoHeld[s][k] = LfoHeld(); }
+    for (unsigned &t : lfoTrigs) t = 0;
+    lfoRng = 0x9e3779b9u;
+}
+static void LfoRelease(int s, int k)
+{
+    LfoHeld &h = lfoHeld[s][k];
+    if (h.code >= 0 && slots[s].inst) LockSet(slots[s].inst, h.code, h.base);
+    h.code = -1;
+}
+static void LfoStep(int s)
+{
+    const int inst = slots[s].inst;
+    if (!inst) return;
+    const unsigned trigs = TrigCount(inst);
+    const bool trig = trigs != lfoTrigs[s];
+    lfoTrigs[s] = trigs;
+    const double sp16 = sampleRate * 60.0 / clk.bpm / 4.0;
+    for (int k = 0; k < 2; ++k)
+    {
+        Lfo &L = lfos[s][k];
+        if (L.dest < 0 && lfoHeld[s][k].code < 0) { L.out = 0.f; continue; }
+        if (trig && L.retrig) L.ph = L.phase;
+        const double inc = L.sync ? kBlock / (sp16 * kSync[(int)L.rate < 0 ? 0 : (int)L.rate > 9 ? 9 : (int)L.rate])
+                                  : kBlock * (double)L.rate / sampleRate;
+        L.ph += inc;
+        bool wrap = false;
+        while (L.ph >= 1.0) { L.ph -= 1.0; wrap = true; }
+        if (wrap || (trig && L.retrig)) { L.rnd[0] = L.rnd[1]; lfoRng = lfoRng * 1664525u + 1013904223u; L.rnd[1] = (float)(lfoRng >> 8) / 8388608.f - 1.f; }
+        const float x = (float)L.ph;
+        switch (L.shape)
+        {
+        case 0: L.out = std::sin(6.2831853f * x); break;
+        case 1: L.out = x < 0.25f ? 4.f * x : x < 0.75f ? 2.f - 4.f * x : 4.f * x - 4.f; break;
+        case 2: L.out = 2.f * x - 1.f; break;
+        case 3: L.out = 1.f - 2.f * x; break;
+        case 4: L.out = x < 0.5f ? 1.f : -1.f; break;
+        case 5: L.out = L.rnd[1]; break;
+        default: { float t = 0.5f - 0.5f * std::cos(3.14159265f * x); L.out = L.rnd[0] + (L.rnd[1] - L.rnd[0]) * t; break; }
+        }
+    }
+    // each parameter modulated: its base (moved when something else moves it) plus both LFOs' offsets on it
+    for (int k = 0; k < 2; ++k)
+    {
+        LfoHeld &h = lfoHeld[s][k];
+        const int want = lfos[s][k].dest;
+        if (h.code >= 0 && h.code != want) LfoRelease(s, k);
+        if (want < 0) continue;
+        if (k == 1 && lfos[s][0].dest == want) { if (h.code >= 0) LfoRelease(s, 1); continue; }   // LFO 1 carries both
+        float lo, hi;
+        CodeRange(want, lo, hi);
+        const float cur = LockGet(inst, want);
+        if (h.code != want || cur != h.last) h.base = cur;
+        h.code = want;
+        float off = lfos[s][k].out * lfos[s][k].depth;
+        if (k == 0 && lfos[s][1].dest == want) off += lfos[s][1].out * lfos[s][1].depth;
+        float v = h.base + off * 0.5f * (hi - lo);
+        v = v < lo ? lo : v > hi ? hi : v;
+        LockSet(inst, want, v);
+        h.last = LockGet(inst, want);
+    }
+}
+
 static void StepFire(int s, int i, int rt, float vel)
 {
     StepSeq &q = seqs[s];
@@ -439,6 +568,8 @@ API void fl_render_begin()
         int rt; float vel;
         for (int i; (i = seqs[s].Due(kBlock, &rt, &vel)) >= 0;) StepFire(s, i, rt, vel);
     }
+    // the slots' LFOs
+    for (int s = 1; s <= kNumSlots; ++s) LfoStep(s);
     // Tides, every block: the wave lane's notes are its gate (for AD / AR)
     mods::TidesStep(tides, sampleRate / kBlock, wave.notesHeld > 0);
     float *sum = rSum;
@@ -1206,5 +1337,32 @@ API void fl_pat_clear(int p)
         if (p == pat.cur) { LocksRestore(s); seqs[s].Load(StepPattern()); }
         else patterns[p][s] = StepPattern();
     }
+}
+
+// ---- the LFOs: fl_lfo_set (s, n, key, v), slot s 1..8, LFO n 0 / 1: 0 its parameter (a lock code, -1 off), 1 shape
+// (0 sine, 1 triangle, 2 saw up, 3 saw down, 4 square, 5 sample & hold, 6 smooth random), 2 rate (synced: 0-9, 1/16
+// to 4 bars; free: Hz), 3 synced, 4 depth (-1..1 of the parameter's range), 5 retrig on the track's trigs, 6 phase.
+// fl_lfo_get: the same, and 7 its output now (-1..1).
+API void fl_lfo_set(int s, int n, int key, float v)
+{
+    if (s < 1 || s > kNumSlots || n < 0 || n > 1) return;
+    Lfo &L = lfos[s][n];
+    switch (key)
+    {
+    case 0: L.dest = v < 0.f ? -1 : (int)v; break;
+    case 1: L.shape = v < 0.f ? 0 : v > 6.f ? 6 : (int)v; break;
+    case 2: L.rate = v; break;
+    case 3: L.sync = v > 0.5f; break;
+    case 4: L.depth = v < -1.f ? -1.f : v > 1.f ? 1.f : v; break;
+    case 5: L.retrig = v > 0.5f; break;
+    case 6: L.phase = v < 0.f ? 0.f : v > 1.f ? 1.f : v; break;
+    }
+}
+API float fl_lfo_get(int s, int n, int key)
+{
+    if (s < 1 || s > kNumSlots || n < 0 || n > 1) return 0.f;
+    const Lfo &L = lfos[s][n];
+    const float k[8] = {(float)L.dest, (float)L.shape, L.rate, L.sync ? 1.f : 0.f, L.depth, L.retrig ? 1.f : 0.f, L.phase, L.out};
+    return key >= 0 && key < 8 ? k[key] : 0.f;
 }
 

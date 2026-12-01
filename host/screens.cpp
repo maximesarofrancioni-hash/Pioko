@@ -96,12 +96,14 @@ int main(int argc, char **argv)
     const struct { int screen, track; const char *name; } shots[] = {
         {ScreenTrack, 1, "1-t2-sampler"}, {ScreenTrack, 2, "2-t3-drums"}, {ScreenTrack, 3, "3-t4-sampler2"},
         {ScreenTrack, 4, "4-t5-osc2"}, {ScreenTrack, 5, "5-t6-bass"}, {ScreenFilter, 5, "6-filter-bass"},
-        {ScreenFx, 0, "7-fx"}, {ScreenVinyl, 0, "8-vinyl"}, {ScreenTrack, 6, "9-t7-modal"}, {ScreenFilter, 6, "10-filter-modal"}, {ScreenTrack, 7, "11-t8-beads"}, {ScreenTFx, 0, "12-track1-fx"}, {ScreenTrack, 8, "13-t7-drums2"}, {ScreenSteps, 5, "14-t6-steps"}};
+        {ScreenFx, 0, "7-fx"}, {ScreenVinyl, 0, "8-vinyl"}, {ScreenTrack, 6, "9-t7-modal"}, {ScreenFilter, 6, "10-filter-modal"}, {ScreenTrack, 7, "11-t8-beads"}, {ScreenTFx, 0, "12-track1-fx"}, {ScreenTrack, 8, "13-t7-drums2"}, {ScreenSteps, 5, "14-t6-steps"}, {ScreenLfo, 0, "15-t1-lfo"}};
     // track 1's FX: a drive and a filter, sends; track 7 becomes the second drum machine
     fl_slot_set(1, 10, 1.f); fl_slot_set(1, 20, 3.f); fl_slot_set(1, 4, 0.3f); fl_slot_set(1, 5, 0.5f); fl_slot_set(1, 3, -0.4f);
     bool swapped = false;
     for (auto &s : shots)
     {
+        if (s.screen == ScreenLfo) { S.nSlot = 1; fl_lfo_set(1, 0, 0, 1002); fl_lfo_set(1, 0, 1, 1); fl_lfo_set(1, 0, 4, 0.3f); fl_lfo_set(1, 0, 2, 5);
+                                     fl_lfo_set(1, 1, 0, 4); fl_lfo_set(1, 1, 3, 0); fl_lfo_set(1, 1, 2, 2.f); fl_lfo_set(1, 1, 4, 0.5f); }
         if (s.screen == ScreenSteps) { fl_seq_set(6, 0, 1); fl_step_set(6, 2, 10, 2012); fl_step_set(6, 2, 5, 5); fl_step_set(6, 2, 6, 2); }
         if (s.track == 8 && !swapped) { fl_slot_set(7, 0, 3.f); fl_trk_set(9, 0, 1.f); fl_drum_sel(1); swapped = true; }
         S.nTrack = s.track; S.nSlot = fl_inst_slot(s.track + 1) ? fl_inst_slot(s.track + 1) : 1;

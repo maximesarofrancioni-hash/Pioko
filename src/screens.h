@@ -7,7 +7,7 @@
 // the screens (fl_ui.c's numbers); ScreenTrack: the edited track's own (SEQ, SAMPLER, DRUMS, BASS, MODAL or BEADS)
 enum TPyokoScreen { ScreenTrack = -1, ScreenVinyl = 3, ScreenFilter = 7, ScreenSeq = 8, ScreenSampler = 13,
 		    ScreenFx = 14, ScreenDrums = 16, ScreenBass = 17, ScreenModal = 18,
-		    ScreenBeads = 11, ScreenTFx = 19, ScreenSteps = 20 };
+		    ScreenBeads = 11, ScreenTFx = 19, ScreenSteps = 20, ScreenLfo = 21 };
 
 struct TUiState
 {

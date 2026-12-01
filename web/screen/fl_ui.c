@@ -24,7 +24,7 @@
 const theme_t *T = &EMBER;          /* the theme of the frame being drawn (ui_boot.c reads it) */
 uint32_t ui_chord_flash;
 
-enum { SCR_FL_HOME, SCR_FL_FILTER, SCR_FL_EUCLID, SCR_FL_VINYL, SCR_FL_WAVE, SCR_FL_ENV, SCR_FL_LFO, SCR_FL_WFLT, SCR_FL_PLAY, SCR_FL_SHIFT, SCR_FL_MARBLES, SCR_FL_BEADS, SCR_FL_MATRIX, SCR_FL_SAMPLER, SCR_FL_FX, SCR_FL_SAMP_AMP, SCR_FL_DRUMS, SCR_FL_BASS, SCR_FL_MODAL, SCR_FL_TFX, SCR_FL_STEPS, SCR_FL_N };
+enum { SCR_FL_HOME, SCR_FL_FILTER, SCR_FL_EUCLID, SCR_FL_VINYL, SCR_FL_WAVE, SCR_FL_ENV, SCR_FL_LFO, SCR_FL_WFLT, SCR_FL_PLAY, SCR_FL_SHIFT, SCR_FL_MARBLES, SCR_FL_BEADS, SCR_FL_MATRIX, SCR_FL_SAMPLER, SCR_FL_FX, SCR_FL_SAMP_AMP, SCR_FL_DRUMS, SCR_FL_BASS, SCR_FL_MODAL, SCR_FL_TFX, SCR_FL_STEPS, SCR_FL_TLFO, SCR_FL_N };
 enum { POP_OFF, POP_FL_KNOB, POP_FL_MODEL };
 enum { ENTER_MS = 140, HOLD_MS = 800, EXIT_MS = 110, BINS = 64 };
 
@@ -75,6 +75,8 @@ static struct {
     /* STEPS: the 16 steps of the page shown: flags (bit 0 a trig, 1 a lock, 2 a condition, 3 retrigs, 4 past the
      * length), velocity 0..100; the selected step and the one playing on this page (-1 none) */
     uint8_t st_f[16], st_v[16]; int st_sel, st_pos;
+    /* LFO: the track's two LFOs' outputs, the last 128 frames (-100..100), whether each is on */
+    int8_t lf_h[2][128]; int lf_n, lf_on[2];
     int sa_atk, sa_dec, sa_lvl, sa_fenv, sa_fdec;   /* the sampler track's AMP: attack, decay ms (0 hold), level %, filter env st, its decay ms */
     char mx_txt[10][16]; int mx_amt[10], mx_n, mx_focus;         /* MATRIX: up to 10 rows, amount -1000..1000 */
     /* ENV: per envelope attack/decay/release ms, sustain %, live level 0..1000 */
@@ -98,7 +100,7 @@ static struct {
 /* ---------------------------------------------------------------- chrome */
 static void status(uint32_t now)
 {
-    static const char *const NAMES[SCR_FL_N] = { "", "", "", "VINYL", "WAVE", "ENV", "TIDES", "FILTER", "SEQ", "SHIFT", "MARBLES", "BEADS", "MATRIX", "SAMPLER", "FX", "AMP", "DRUMS", "BASS", "MODAL", "TRACK FX", "STEPS" };
+    static const char *const NAMES[SCR_FL_N] = { "", "", "", "VINYL", "WAVE", "ENV", "TIDES", "FILTER", "SEQ", "SHIFT", "MARBLES", "BEADS", "MATRIX", "SAMPLER", "FX", "AMP", "DRUMS", "BASS", "MODAL", "TRACK FX", "STEPS", "LFO" };
     char b[16];
     gfx_rect(0, 0, W, 7, T->bg);
     snprintf(b, sizeof b, "%02d", M.screen + 1); gfx_text(b, 2, 1, T->dim, 1);
@@ -712,6 +714,29 @@ static void scr_modal_draw(uint32_t now)
     mod_foot();
 }
 
+/* LFO: the track's two LFOs, their outputs scrolling right to left (the newest at the right edge, a dot), each in its
+ * half; an LFO that is off a flat dotted line */
+static void scr_tlfo(void)
+{
+    mod_head();
+    for (int k = 0; k < 2; k++) {
+        const int top = GT - 4 + k * 26, h = 22, mid = top + h / 2, x0 = 12, w = W - 18;
+        const uint16_t c = k ? T->ink : T->accent;
+        gfx_text(k ? "2" : "1", 3, mid - 3, M.lf_on[k] ? c : T->line, 1);
+        gfx_line(x0, mid, x0 + w, mid, T->line, true);
+        if (!M.lf_on[k]) continue;
+        int px = -1, py = 0;
+        for (int i = 0; i < w; i++) {
+            const int j = (M.lf_n - w + i) & 127, v = M.lf_h[k][j];
+            const int y = mid - v * (h / 2) / 100;
+            if (px >= 0) gfx_line(px, py, x0 + i, y, c, false);
+            px = x0 + i; py = y;
+        }
+        gfx_disc(px, py, 0, 2, c, false);
+    }
+    mod_foot();
+}
+
 /* TRACK FX: the slot's chain - its two inserts as boxes (the type, its three controls as bars), then its level,
  * pan and the two sends */
 static void scr_tfx(void)
@@ -1232,6 +1257,8 @@ API void scr_modal_live(int note, int exc, int res) { M.el_note = note; M.el_mex
 API void scr_tfx_ins(int k, int type, int a, int b, int c)
 { if (k < 0 || k > 1) return; M.tf_type[k] = type; M.tf_p[k][0] = a; M.tf_p[k][1] = b; M.tf_p[k][2] = c; }
 API uint8_t *scr_step_flags(void) { return M.st_f; }
+API void scr_lfo_push(int a, int b, int on1, int on2)
+{ int i = M.lf_n & 127; M.lf_h[0][i] = (int8_t)a; M.lf_h[1][i] = (int8_t)b; M.lf_n++; M.lf_on[0] = on1; M.lf_on[1] = on2; }
 API uint8_t *scr_step_vel(void) { return M.st_v; }
 API void scr_steps_at(int sel, int pos) { M.st_sel = sel; M.st_pos = pos; }
 API void scr_tfx_mix(int level, int pan, int sa, int sb) { M.tf_lvl = level; M.tf_pan = pan; M.tf_snd[0] = sa; M.tf_snd[1] = sb; }
@@ -1373,6 +1400,7 @@ API int scr_frame(uint32_t now)
         case SCR_FL_MODAL: scr_modal_draw(now); break;
         case SCR_FL_TFX: scr_tfx(); break;
         case SCR_FL_STEPS: scr_steps(); break;
+        case SCR_FL_TLFO: scr_tlfo(); break;
         default: scr_wave(now); break;
         }
         status(now);

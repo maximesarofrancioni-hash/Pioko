@@ -225,8 +225,8 @@ void DeepHouse()
     SendFx(0.55f, 0.6f, 0.6f, 3.f, 0.4f, 0.55f, 0.5f);
 }
 
-// 118 BPM: one chord stab, mostly Cm9, short and dark, thrown into Beads' long echoes and reverb; kick and off-beat
-// hats, a sub bass
+// 118 BPM: one chord stab, mostly Cm9, short and dark, its filter opening and closing over four bars (an LFO), thrown
+// into Beads' long echoes, the delay and the reverb; kick and off-beat hats, a sub bass
 void DubTechno()
 {
     Start(118.f, 50.f, chords::kDub);
@@ -244,6 +244,8 @@ void DubTechno()
     Vinyl(true, 50, 24, 10, -6.f, -6.f);
     Sends(1, 0.3f, 0.45f);                  // the chord into a long, dark delay and the reverb
     SendFx(0.75f, 0.4f, 0.6f, 3.f, 0.6f, 0.35f, 0.55f);
+    // the chord's filter opening and closing over four bars (LFO 1 on its filter 2 cutoff)
+    fl_lfo_set(1, 0, 0, 1007.f); fl_lfo_set(1, 0, 1, 1.f); fl_lfo_set(1, 0, 2, 9.f); fl_lfo_set(1, 0, 4, 0.2f);
 }
 
 // 64 BPM: a slow pad, one chord a bar, its cutoff drifting with Tides; the glass bells on Marbles; the mallet notes

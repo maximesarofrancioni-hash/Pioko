@@ -43,6 +43,7 @@ void scr_tfx_mix (int level, int pan, int sa, int sb);
 uint8_t *scr_step_flags (void);
 uint8_t *scr_step_vel (void);
 void scr_steps_at (int sel, int pos);
+void scr_lfo_push (int a, int b, int on1, int on2);
 }
 
 namespace {
@@ -156,7 +157,7 @@ void Family (char *out, const char *name)
 const char *const kSeqShort[3] = { "EUC", "MRB", "SHF" };
 
 int TrackScreen (int t) { static const int k[10] = { ScreenSeq, ScreenSampler, ScreenDrums, ScreenSampler, ScreenSeq, ScreenBass, ScreenModal, ScreenBeads, ScreenDrums, ScreenBass }; return k[t % 10]; }
-bool IsTrackScreen (int n) { return n == ScreenSteps || n == ScreenSeq || n == ScreenSampler || n == ScreenDrums || n == ScreenBass || n == ScreenModal || n == ScreenBeads || n == ScreenFilter || n == ScreenTFx; }
+bool IsTrackScreen (int n) { return n == ScreenLfo || n == ScreenSteps || n == ScreenSeq || n == ScreenSampler || n == ScreenDrums || n == ScreenBass || n == ScreenModal || n == ScreenBeads || n == ScreenFilter || n == ScreenTFx; }
 int Lane (int t) { return t == 4 ? 1 : 0; }			// osc440 tracks 1 and 5
 int Smp (int t) { return t == 3 ? 1 : 0; }			// samplers 2 and 4
 int VcfTrack (int t) { return t + 1; }				// fl_trk_set's numbering: 2, 3, 4, 6
@@ -351,6 +352,53 @@ void ModalScreen (unsigned now)
 	Foot (1, "PAT", kPatS[pat]); FootInt (2, "OCT", oct, true); FootInt (3, "GEO", P (50));
 }
 
+// LFO: the track's two LFOs - what they move, their rate; their outputs scroll (Live)
+const char *CodeName (int c)
+{
+	switch (c)
+	{
+	case -1: return "OFF"; case 2: return "LEVEL"; case 3: return "PAN"; case 4: return "SND A"; case 5: return "SND B";
+	case 1002: return "CUT 1"; case 1007: return "CUT 2"; case 1003: return "RES 1"; case 1105: return "WAVE 1";
+	case 2012: return "CUTOFF"; case 2014: return "RES"; case 2018: return "FENV";
+	case 2050: return "GEOMETRY"; case 2051: return "BRIGHT"; case 2052: return "DAMPING"; case 2053: return "POSITION"; case 2054: return "SPACE";
+	case 5001: return "TIME"; case 5002: return "SIZE"; case 5005: return "DENSITY"; case 5007: return "WET";
+	}
+	return "PARAM";
+}
+void LfoScreen (const TUiState &S, unsigned now)
+{
+	static const char *const kSync[10] = { "1/16", "1/8", "3/16", "1/4", "3/8", "1/2", "3/4", "BAR", "2BAR", "4BAR" };
+	static const char *const kShape[7] = { "SIN", "TRI", "SAW", "RMP", "SQR", "S&H", "SMO" };
+	const int s = S.nSlot;
+	char sub[48], *p = sub;
+	for (int n = 0; n < 2; n++)
+	{
+		p = Cat (p, n ? "  2 " : "1 "); p = Cat (p, CodeName ((int) fl_lfo_get (s, n, 0)));
+		if (fl_lfo_get (s, n, 0) >= 0.f)
+		{
+			p = Cat (p, " ");
+			if (fl_lfo_get (s, n, 3) > 0.5f) p = Cat (p, kSync[(int) fl_lfo_get (s, n, 2) % 10]);
+			else { const int r = Round (fl_lfo_get (s, n, 2) * 10.f); p = Int (p, r / 10, false); p = Cat (p, "."); p = Int (p, r % 10, false); p = Cat (p, "HZ"); }
+		}
+	}
+	MText (0, "LFO"); MText (1, sub);
+	for (int n = 0; n < 2; n++)
+	{
+		Foot (n * 4, n ? "DS2" : "DS1", CodeName ((int) fl_lfo_get (s, n, 0)));
+		Foot (n * 4 + 1, n ? "SH2" : "SH1", kShape[(int) fl_lfo_get (s, n, 1) % 7]);
+		FootInt (n * 4 + 2, n ? "DP2" : "DP1", Round (fl_lfo_get (s, n, 4) * 100.f), true);
+		if (fl_lfo_get (s, n, 3) > 0.5f) Foot (n * 4 + 3, n ? "RT2" : "RT1", kSync[(int) fl_lfo_get (s, n, 2) % 10]);
+		else
+		{
+			char b[12], *q = b;
+			const int r = Round (fl_lfo_get (s, n, 2) * 10.f);
+			q = Int (q, r / 10, false); q = Cat (q, "."); q = Int (q, r % 10, false);
+			Foot (n * 4 + 3, n ? "HZ2" : "HZ1", b);
+		}
+	}
+	(void) now;
+}
+
 // STEPS: the page of 16 steps that holds the step the keys edit; the step playing (Live)
 void StepsScreen (const TUiState &S, unsigned now)
 {
@@ -519,6 +567,7 @@ void Settings (const TUiState &S, unsigned now)
 	case ScreenBass: BassScreen (S.nTrack, now); break;
 	case ScreenTFx: TFxScreen (S, now); break;
 	case ScreenSteps: StepsScreen (S, now); break;
+	case ScreenLfo: LfoScreen (S, now); break;
 	case ScreenModal: ModalScreen (now); break;
 	case ScreenBeads: BeadsScreen (now); break;
 	default: FxScreens (now); break;
@@ -549,6 +598,9 @@ void Live (const TUiState &S, unsigned now)
 	}
 	scr_bass_cur (ti[bO + 2] > 0.5f ? (int) ti[bO + 1] : -1);
 	if (nScreen == ScreenBeads || nScreen == ScreenFx) BeadsState ();	// its levels
+	if (nScreen == ScreenLfo)		// the LFOs' outputs, scrolling
+		scr_lfo_push (Round (fl_lfo_get (S.nSlot, 0, 7) * 100.f), Round (fl_lfo_get (S.nSlot, 1, 7) * 100.f),
+			      fl_lfo_get (S.nSlot, 0, 0) >= 0.f ? 1 : 0, fl_lfo_get (S.nSlot, 1, 0) >= 0.f ? 1 : 0);
 	if (nScreen == ScreenSteps)		// the step playing
 	{
 		static int nLastPos = -2;

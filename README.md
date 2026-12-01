@@ -40,6 +40,12 @@ picked plays from the next bar, the steps still in time with the song; a chain o
 each for its length in bars (its longest step track's). Copy to makes a variation of the one playing; Clear empties
 it. The sounds are the scene's: a pattern changes what plays, not how it sounds.
 
+**LFOs**: two per track, each on any control a step can lock (the machine's main controls, its inserts' and sends'):
+sine, triangle, saw up and down, square, sample & hold, smooth random; synced to the tempo (1/16 to 4 bars) or free
+(Hz); depth (either way, a share of the control's range), phase, free-running or restarted on each of the track's
+notes. They swing around where the control is set: turn its knob or lock it on a step and that is the new centre;
+off, the control is back where it was set. Both on one control add up.
+
 By default track n plays instance n: 1 osc A, 2 sampler A, 3 drums A, 4 sampler B, 5 osc B, 6 bass A, 7 modal,
 8 Beads; drums B and bass B start free. A track takes a free instance of the machine you pick (if both of a kind are
 in use, it keeps its machine and says which tracks have them); an instance no track holds is not played, and keeps
@@ -48,7 +54,7 @@ Tonverk: its bus tracks, a third send, multisampled machines and the per-step pa
 
 **Scenes** (`core/scenes.cpp`, the same on the Pi and the page): Lofi hip hop (78 BPM), Boom bap (90, an analog kit,
 the e-piano on jazzy 9ths, mallet chops on the shift register), Deep house (122, four on the floor, supersaw stabs,
-an octave bass), Dub techno (118, one chord stab thrown into Beads' echoes), Ambient (64, a pad drifting with Tides,
+an octave bass), Dub techno (118, one chord stab thrown into Beads' echoes, its filter swept by an LFO), Ambient (64, a pad drifting with Tides,
 glass bells and mallets on Marbles, a big Beads cloud), Trip hop (82, the break slowed down, a glass lead on the shift
 register), Acid (126, an acid line on the bass's own steps through a resonant diode ladder: accents that open the filter
 with parameter locks, slides, a step every other bar, a retrig fill every fourth; a variation, pattern B, chained
@@ -161,6 +167,7 @@ steps (the STEPS screen)
 _ / +      its transposition (drums: the next set of voices; sampler: its slice)
 "          its condition
 P          the next pattern (A-D), from the next bar
+X / Y      LFO 1: the next control it moves / its shape (its rate and depth: / and < >)
 
 track FX (the TRACK FX screen)
 I / K      insert 1 / 2: off > drive > bit crusher > filter > chorus > compressor
@@ -301,7 +308,7 @@ input, seeds and lane, its knobs the FX page's). The FX page holds the track's t
 reverb and the delay, Beads and the Vinyl Sim; its encoders are the inserts' controls and the sends, its screen
 TRACK FX. SEQ holds the scene buttons and the song's chords: a scene loads in the engine and the page reads every value back.
 
-Page keys, left to right: SEQ | GEN | VCF (FILTER) | AMP (ENV) | MOD (TIDES, MATRIX) | FX. SEQ and GEN are one page
+Page keys, left to right: SEQ | GEN | VCF (FILTER) | AMP (ENV) | MOD (TIDES, MATRIX, LFO) | FX. SEQ and GEN are one page
 each, for whatever the track uses: GEN shows the track's machine (the osc440 pages - the same for
 osc440 A and B, each keeping its own settings - the sampler's, or the drums', bass's, modal voice's or Beads' panel);
 SEQ the scenes, the chords, the patterns (A-D, the chain, Copy to, Clear) and the track's lane, with Marbles, the shift register or the step grid under it when one

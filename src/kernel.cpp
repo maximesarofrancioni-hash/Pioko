@@ -510,6 +510,28 @@ void CKernel::HandleKey (char c)
 	case '/': case '<': case '>': case 'I': case 'K': FxKey (c); nShow = ScreenTFx; break;
 	// the track's step sequencer: # on / off (turned on empty, it takes the lane), ; : the step, ' its trig,
 	// _ + its transposition (the drums: the next voice set; the sampler: its slice), " its condition
+	case 'X': case 'Y':		// LFO 1: the next control it moves (X) / the next shape (Y)
+	{
+		// per machine (kernel.h IsOsc...): osc440 filters, the VCF tracks' filter, the modal voice's resonator; then
+		// the track's level, pan and sends
+		static const int kOsc[] = {-1, 1002, 1007, 1003, 1105, 2, 3, 4, 5};
+		static const int kVcf[] = {-1, 2012, 2014, 2018, 2, 3, 4, 5};
+		static const int kModal[] = {-1, 2050, 2051, 2052, 2053, 2054, 2, 3, 4, 5};
+		static const int kBeads[] = {-1, 5001, 5002, 5005, 5007, 2, 3, 4, 5};
+		const int *L = IsOsc (t) ? kOsc : t == 6 ? kModal : t == 7 ? kBeads : kVcf;
+		const int n = IsOsc (t) ? 9 : t == 6 ? 10 : t == 7 ? 9 : 8;
+		if (c == 'Y') fl_lfo_set (m_nSlot, 0, 1, (float) (((int) fl_lfo_get (m_nSlot, 0, 1) + 1) % 7));
+		else
+		{
+			const int cur = (int) fl_lfo_get (m_nSlot, 0, 0);
+			int i = 0;
+			while (i < n && L[i] != cur) i++;
+			fl_lfo_set (m_nSlot, 0, 0, (float) L[(i + 1) % n]);
+			if (fl_lfo_get (m_nSlot, 0, 4) == 0.f) fl_lfo_set (m_nSlot, 0, 4, 0.3f);	// a depth to hear it with
+		}
+		nShow = ScreenLfo;
+		break;
+	}
 	case 'P':			// the next pattern (A-D), from the next bar
 		fl_pat_set (0, (float) (((int) fl_pat_get (0) + 1) % 4));
 		m_Logger.Write (FromKernel, LogNotice, "Pattern %c from the next bar", "ABCD"[(int) fl_pat_get (1) & 3]);
@@ -825,7 +847,7 @@ void CKernel::PrintHelp (void)
 		"Track FX: I / K insert 1 / 2 type, / the next control (inserts, level, pan, sends, the reverb and delay), < > change it");
 	m_Logger.Write (FromKernel, LogNotice,
 		"Steps: # on/off (from the lane), ; : step -/+, ' trig, _ + transpose (drums: voices; sampler: slice), \" condition, "
-		"P the next pattern (A-D, from the next bar)");
+		"P the next pattern (A-D, from the next bar) | LFO 1: X the control it moves, Y its shape, / < > its rate and depth");
 	m_Logger.Write (FromKernel, LogNotice,
 		"FX: B Beads on/off | V Vinyl Sim on/off, h/H comp, u/U noise, d/D wow, ( ) input dB, - = output dB, "
 		"C compressor firmware/reconstructed");
@@ -842,8 +864,9 @@ void CKernel::SelectSlot (int nSlot)
 // the track FX: '/' steps through the controls, '<' '>' change the one in focus; I / K the inserts' types
 void CKernel::FxKey (char c)
 {
-	// focus: 0-2 insert 1, 3-5 insert 2, 6 level, 7 pan, 8 / 9 sends, 10-12 the reverb, 13-16 the delay
-	enum { kFocus = 17 };
+	// focus: 0-2 insert 1, 3-5 insert 2, 6 level, 7 pan, 8 / 9 sends, 10-12 the reverb, 13-16 the delay, 17 / 18 LFO 1's
+	// rate (synced) and depth
+	enum { kFocus = 19 };
 	const int s = m_nSlot;
 	if (c == 'I' || c == 'K')
 	{
@@ -867,6 +890,8 @@ void CKernel::FxKey (char c)
 		i = ClampI (i + (int) d, 0, 8);
 		fl_send_set (1, 0, kT[i]);
 	}
-	else fl_send_set (1, f - 13, Clamp (fl_send_get (1, f - 13) + 0.05f * d, 0.f, f == 14 ? 0.95f : 1.f));
+	else if (f < 17) fl_send_set (1, f - 13, Clamp (fl_send_get (1, f - 13) + 0.05f * d, 0.f, f == 14 ? 0.95f : 1.f));
+	else if (f == 17) fl_lfo_set (s, 0, 2, Clamp (fl_lfo_get (s, 0, 2) + d, 0.f, 9.f));
+	else fl_lfo_set (s, 0, 4, Clamp (fl_lfo_get (s, 0, 4) + 0.05f * d, -1.f, 1.f));
 }
 
