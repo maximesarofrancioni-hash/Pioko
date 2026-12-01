@@ -188,8 +188,8 @@ dialog#settings h3{margin:14px 0 4px;font:700 15px/1 "Barlow Condensed",sans-ser
  </div>
 
  <nav class="keys" id="keys" aria-label="Pages">
-  <div class="kg"><span class="kgl"><span class="lf">SEQ</span><span class="ls">SEQ</span></span><div class="kgk"><button class="key" data-k="seq" aria-pressed="false"><b><i></i></b><span class="lf" id="kseq">EUCLID</span><span class="ls" id="kseqs">EUC</span></button></div></div>
-  <div class="kg"><span class="kgl"><span class="lf">GEN</span><span class="ls">GEN</span></span><div class="kgk"><button class="key" data-k="gen" aria-pressed="false"><b><i></i></b><span class="lf" id="kgen">OSC</span><span class="ls" id="kgens">OSC</span></button></div></div>
+  <div class="kg"><span class="kgl"><span class="lf">SEQ</span><span class="ls">SEQ</span></span><div class="kgk"><button class="key" data-k="seq" aria-pressed="false"><b><i></i></b><span class="lf">SEQ</span><span class="ls">SEQ</span></button></div></div>
+  <div class="kg"><span class="kgl"><span class="lf">GEN</span><span class="ls">GEN</span></span><div class="kgk"><button class="key" data-k="gen" aria-pressed="false"><b><i></i></b><span class="lf">GEN</span><span class="ls">GEN</span></button></div></div>
   <div class="kg"><span class="kgl"><span class="lf">VCF</span><span class="ls">VCF</span></span><div class="kgk"><button class="key on" data-k="model" aria-pressed="true"><b><i></i></b><span class="lf">FILTER</span><span class="ls">FLT</span></button></div></div>
   <div class="kg"><span class="kgl"><span class="lf">AMP</span><span class="ls">AMP</span></span><div class="kgk"><button class="key" data-k="env" aria-pressed="false"><b><i></i></b><span class="lf">ENV</span><span class="ls">ENV</span></button></div></div>
   <div class="kg"><span class="kgl"><span class="lf">MOD</span><span class="ls">MOD</span></span><div class="kgk"><button class="key" data-k="tides" aria-pressed="false"><b><i></i></b><span class="lf">TIDES</span><span class="ls">TDS</span></button><button class="key" data-k="matrix" aria-pressed="false"><b><i></i></b><span class="lf">MATRIX</span><span class="ls">MTX</span></button></div></div>
@@ -677,10 +677,7 @@ function trackSeq(){return OSCT(track)?(wl.mode===4?1:wl.mode===3?2:0):track===2
 // plays it (Marbles, the shift register) under it
 function secsOf(k){if(k==='gen')return [track===2?'s-sampler':'s-osc'];
  if(k==='seq'){const q=trackSeq();return ['s-seq',...(q===1?['s-marbles']:q===2?['s-shift']:[])]}return ['s-'+k]}
-const SEQN=[['EUCLID','EUC'],['MARBLES','MRB'],['SHIFT','SHF']];
-function keyLabels(){const q=SEQN[trackSeq()]||SEQN[0];$('kseq').textContent=q[0];$('kseqs').textContent=q[1];
- const S=typeof SLOT!=='undefined'?SLOT[curSlot]:null,m=S?['—','OSC','SAMPLER','DRUMS','BASS','MODAL','BEADS'][S.kind]:'OSC';
- $('kgen').textContent=m;$('kgens').textContent=m.slice(0,3)}
+function keyLabels(){}   // the keys keep their names, SEQ and GEN
 function showSec(k,noScreen){curSec=k;if(typeof buildPanel==='function')buildPanel(k);
  document.querySelectorAll('#keys .key').forEach(b=>{const on=b.dataset.k===k;b.classList.toggle('on',on);b.setAttribute('aria-pressed',on)});
  const show=secsOf(k);document.querySelectorAll('section.sec').forEach(x=>x.hidden=!show.includes(x.id));keyLabels();
