@@ -12,12 +12,45 @@
 #include <cstdlib>
 #include <cstring>
 #include <vector>
+#include <atomic>
+#include <thread>
 
 static std::vector<float> g_ram(1 << 22);   // 95 s of sample memory at 44.1 kHz
 extern "C" float *pyoko_sample_ram(int *frames) { *frames = (int)g_ram.size(); return g_ram.data(); }
 
 static void put32(FILE *f, uint32_t v) { fwrite(&v, 4, 1, f); }
 static void put16(FILE *f, uint16_t v) { fwrite(&v, 2, 1, f); }
+
+// MC=1: the cores as the Pi 4 kernel runs them (threads here): thread 1 renders osc440 A, thread 2 osc440 B, thread
+// 3 the master (sends, limit, Vinyl Sim) one block behind; this one the sequencing, the third job and the mix. The
+// output must be the one-core output, one block later.
+static std::atomic<unsigned> g_block{0}, g_done[4];
+static std::atomic<int> g_mk{-1};
+static std::atomic<bool> g_quit{false};
+static void Core(int n)
+{
+    unsigned seen = 0;            // the blocks count up from 0: a thread that starts late still takes block 1
+    while (!g_quit.load())
+    {
+        unsigned b = g_block.load(std::memory_order_acquire);
+        if (b == seen) continue;
+        seen = b;
+        if (n < 3) fl_render_job(n - 1);
+        else if (g_mk.load() >= 0) fl_render_master(g_mk.load());
+        g_done[n].store(b, std::memory_order_release);
+    }
+}
+static void RenderMC()
+{
+    fl_render_begin();
+    const unsigned b = g_block.load() + 1;
+    g_block.store(b, std::memory_order_release);
+    fl_render_job(2);
+    while (g_done[1].load(std::memory_order_acquire) != b || g_done[2].load(std::memory_order_acquire) != b) {}
+    fl_render_end();
+    while (g_done[3].load(std::memory_order_acquire) != b) {}   // the master of the block before: now in fl_left
+    g_mk.store(fl_render_last());
+}
 
 int main(int argc, char **argv)
 {
@@ -79,6 +112,9 @@ int main(int argc, char **argv)
     double peak = 0, sum = 0;
     long nonFinite = 0;
     auto t0 = std::chrono::steady_clock::now();
+    const int mc = getenv("MC") ? atoi(getenv("MC")) : 0;
+    std::vector<std::thread> workers;
+    if (mc) for (int i = 1; i <= 3; ++i) workers.emplace_back(Core, i);
     const bool ext = getenv("BEADS") && atoi(getenv("BEADS")) == 8;
     for (long n = 0; n < frames; n += FL_BLOCK)
     {
@@ -89,7 +125,7 @@ int main(int argc, char **argv)
                 float s = (float)(2.0 * fmod(k * 220.0 / sr, 1.0) - 1.0) * 0.3f * expf(-t / (0.08f * sr));
                 fl_in_left()[i] = fl_in_right()[i] = s;
             }
-        fl_render();
+        if (mc) RenderMC(); else fl_render();
         const float *l = fl_left(), *r = fl_right();
         for (int i = 0; i < FL_BLOCK; ++i)
         {
@@ -100,6 +136,8 @@ int main(int argc, char **argv)
             pcm.push_back((int16_t)std::lrint(std::fmax(-1.f, std::fmin(1.f, r[i])) * 32767.f));
         }
     }
+    g_quit.store(true);
+    for (std::thread &t : workers) t.join();
     double el = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
     printf("rendered %.1f s in %.2f s (%.1fx realtime), peak %.3f, rms %.4f, non-finite %ld\n",
            frames / (double)sr, el, frames / (double)sr / el, peak, std::sqrt(sum / frames), nonFinite);

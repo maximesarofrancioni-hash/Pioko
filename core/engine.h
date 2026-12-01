@@ -14,6 +14,15 @@ float *pyoko_sample_ram(int *frames);
 
 void fl_init(float sr);
 void fl_render();
+// the same block split for several cores: begin (sequencing), the jobs (any core, in any order, each once), end
+void fl_render_begin();
+int fl_render_jobs();
+void fl_render_job(int j);
+void fl_render_end();
+// then the master (the sends' returns, the limit, the Vinyl Sim) on the block fl_render_end left, which may run on
+// another core while the next block is rendered: fl_left / fl_right then hold that block
+int fl_render_last();
+void fl_render_master(int k);
 float *fl_left();
 float *fl_right();
 float *fl_in_left();

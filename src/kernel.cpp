@@ -89,6 +89,50 @@ boolean CKernel::Initialize (void)
 	return bOK;
 }
 
+// ---- the cores: core 0 starts a block (s_nBlock); cores 1 and 2 each render their job (osc440 A, B) and say so
+// (s_nDone); core 3 runs the master (the sends, the limit, the Vinyl Sim) of the block before; core 0 renders the
+// third job meanwhile, waits for 1 and 2, mixes, waits for 3 - whose block is then the output, one block late. Load-acquire / store-release only; a core waiting
+// sleeps (wfe) until the other signals (sev), so the idle cores do not heat the SoC.
+static volatile unsigned s_nBlock = 0, s_nDone[4] = {0, 0, 0, 0};
+static volatile int s_nMaster = -1;		// the block core 3 runs the master of (-1: none yet)
+static bool s_bCores = false;
+
+void CPyokoCores::Run (unsigned nCore)
+{
+	if (nCore < 1 || nCore > 3) return;
+	unsigned nSeen = 0;		// the blocks count up from 0: a core that enters Run late still takes block 1
+	for (;;)
+	{
+		unsigned n;
+		while ((n = __atomic_load_n (&s_nBlock, __ATOMIC_ACQUIRE)) == nSeen) asm volatile ("wfe");
+		nSeen = n;
+		if (nCore < 3) fl_render_job ((int) nCore - 1);	// core 1: osc440 A, core 2: osc440 B
+		else
+		{
+			const int k = __atomic_load_n (&s_nMaster, __ATOMIC_ACQUIRE);
+			if (k >= 0) fl_render_master (k);	// core 3: the master, one block behind
+		}
+		__atomic_store_n (&s_nDone[nCore], n, __ATOMIC_RELEASE);
+		asm volatile ("dsb ish; sev");
+	}
+}
+
+void CKernel::Render (void)
+{
+	if (!s_bCores) { fl_render (); return; }
+	fl_render_begin ();
+	const unsigned n = s_nBlock + 1;
+	__atomic_store_n (&s_nBlock, n, __ATOMIC_RELEASE);
+	asm volatile ("dsb ish; sev");
+	fl_render_job (2);				// the drums, the basses, the modal voice
+	while (__atomic_load_n (&s_nDone[1], __ATOMIC_ACQUIRE) != n || __atomic_load_n (&s_nDone[2], __ATOMIC_ACQUIRE) != n)
+		asm volatile ("wfe");
+	fl_render_end ();
+	while (__atomic_load_n (&s_nDone[3], __ATOMIC_ACQUIRE) != n)
+		asm volatile ("wfe");
+	__atomic_store_n (&s_nMaster, fl_render_last (), __ATOMIC_RELEASE);	// for core 3, with the next block
+}
+
 TShutdownMode CKernel::Run (void)
 {
 	m_Logger.Write (FromKernel, LogNotice, "Pyoko, %u Hz: osc440 + sampler, sst-filters, Marbles, Tides, Beads, SP-303 Vinyl Sim",
@@ -117,6 +161,9 @@ TShutdownMode CKernel::Run (void)
 	}
 	fl_init ((float) SAMPLE_RATE);
 	Scene (0);
+	s_bCores = m_Cores.Initialize ();
+	m_Logger.Write (FromKernel, LogNotice, s_bCores ? "Rendering on the four cores: osc440 A on 1, B on 2, the master on 3"
+							: "Rendering on core 0 only");
 
 	if (!m_Sound.AllocateQueueFrames (QUEUE_FRAMES))
 	{
@@ -186,7 +233,7 @@ TShutdownMode CKernel::Run (void)
 		{
 			u64 nNow64 = CTimer::GetClockTicks64 ();
 			unsigned nPermille = (unsigned) (m_nBusyTicks * 1000 / (nNow64 - nWindowStart));
-			m_Logger.Write (FromKernel, LogNotice, "DSP load %u.%u%% of one core, %u MHz, %u C",
+			m_Logger.Write (FromKernel, LogNotice, "DSP load %u.%u%% (the longest core's share of real time), %u MHz, %u C",
 					nPermille / 10, nPermille % 10,
 					m_CPUThrottle.GetClockRate () / 1000000,
 					m_CPUThrottle.GetTemperature ());
@@ -209,7 +256,7 @@ void CKernel::FillQueue (unsigned nFrames)
 		if (m_bPlaying)
 		{
 			u64 t0 = CTimer::GetClockTicks64 ();
-			fl_render ();
+			Render ();
 			m_nBusyTicks += CTimer::GetClockTicks64 () - t0;
 			const float *L = fl_left (), *R = fl_right ();
 			for (int i = 0; i < FL_BLOCK; i++)

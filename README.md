@@ -79,7 +79,11 @@ note track follows.
 
 It boots into the **Lofi hip hop** scene: 78 BPM, 62% swing, the e-piano on Fmaj9 Em9 Dm9 Cmaj9 through warm low
 passes, the demo break on every 16th at -3 st varispeed, the Vinyl Sim's noise and wow. The serial port plays it, the
-ACT LED flashes on every bar, and the DSP load (% of one core), clock and SoC temperature are logged every 10 s. It runs
+ACT LED flashes on every bar, and the DSP load (% of one core), clock and SoC temperature are logged every 10 s. It renders on
+the Pi 4's four cores: core 1 osc440 A, core 2 osc440 B, core 0 the sequencing, the drums, basses and modal voice, the
+samplers, Beads and the mix, core 3 the master (the sends, the limit, the Vinyl Sim) one block (0.7 ms) behind. The
+cores share nothing they write and the mix keeps its order, so the sound is the one-core sound sample for sample, one
+block later (`MC=1 ./host/render` runs the same split on threads and checks it). It runs
 at 44.1 kHz, the SP-303 Vinyl Sim's rate, like the page. It draws the page's screens and sends them to an
 ESP32-S3 AMOLED board (see [Display](#display-esp32-s3-amoled)).
 

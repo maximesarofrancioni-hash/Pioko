@@ -93,6 +93,18 @@ static float modInfo[40];
 static unsigned lastNoteOns = 0;
 static float applied[16];          // Tides offset applied per destination last block
 static float outL[kBlock], outR[kBlock];
+// what fl_render_begin leaves for the jobs and fl_render_end: the 16th that started, Beads' lane hit, Tides' sums, the
+// slot Beads takes; each instance's block and whether it rendered one
+static bool rTick = false, rLane = false;
+static float rSum[16];
+static int rBeadsSlot = 0;
+static float iL[11][kBlock], iR[11][kBlock];
+static bool iOn[11];
+// the master's input, two blocks of it (one being filled while the other may still be processed), and the output
+struct Master { float L[kBlock], R[kBlock], sL[2][kBlock], sR[2][kBlock]; float bpm; };
+static Master master[2];
+static int k_master = 0;
+static float finL[kBlock], finR[kBlock];
 
 // ---- machine instances and the eight track slots (a Tonverk's tracks): each slot plays one instance, through its
 // two inserts, its level and pan, into the mix and the two sends. Instances (fl_trk_set's / the page's numbering):
@@ -295,7 +307,7 @@ static void StepFire(int s, int i, int rt, float vel)
     }
 }
 
-API void fl_render()
+API void fl_render_begin()
 {
     for (int i = 0; i < kBlock; ++i) outL[i] = outR[i] = 0.f;
     clk.toNext -= kBlock;
@@ -305,7 +317,7 @@ API void fl_render()
         ++clk.step;
         clk.toNext += sampleRate * 60.0 / clk.bpm / 4.0 * (clk.step & 1 ? 1.0 + clk.swing : 1.0 - clk.swing);
     }
-    bool tick = false, beadsLane = false;
+    rTick = false; rLane = false;
     // each new 16th triggers the wave lane and the sampler
     int st = clk.step, bar = clk.bar;
     if (st != lastStep || bar != lastBar)
@@ -359,7 +371,7 @@ API void fl_render()
                     modal.Note(57 + 12 * modal.octave + n - 12, step % 4 == 0 ? 0.9f : 0.7f, modal.gate * sp16);
             }
         }
-        beadsLane = Seq(8) && BeadsHit(step);
+        rLane = Seq(8) && BeadsHit(step);
         // a bar starts: the pattern picked, or the chain's next when the one playing has lasted its bars
         if (step == 0)
         {
@@ -374,10 +386,10 @@ API void fl_render()
         // the step sequencers: the trigs due in this 16th
         for (int s = 1; s <= kNumSlots; ++s)
             if (seqs[s].on && slots[s].inst) seqs[s].Tick((long)bar * 16 + step, sp16);
-        tick = true;
+        rTick = true;
     }
     // Marbles, every block, clocked by the 16ths
-    mods::MarblesStep(marbles, tick);
+    mods::MarblesStep(marbles, rTick);
     if (Seq(1) && wave.mode == WaveLane::kMarbles)
     {
         double sp16 = sampleRate * 60.0 / clk.bpm / 4.0;
@@ -429,7 +441,8 @@ API void fl_render()
     }
     // Tides, every block: the wave lane's notes are its gate (for AD / AR)
     mods::TidesStep(tides, sampleRate / kBlock, wave.notesHeld > 0);
-    float sum[16] = {0};
+    float *sum = rSum;
+    for (int i = 0; i < 16; ++i) sum[i] = 0.f;
     for (int i = 0; i < 4; ++i)
         if (tides.dest[i] > 0 && tides.dest[i] < kNumDest)
             sum[tides.dest[i]] += tides.out[i] * tides.amount[i] * kDest[tides.dest[i]].range;
@@ -437,31 +450,59 @@ API void fl_render()
         if (kDest[d].id >= 0 && std::fabs(sum[d] - applied[d]) > 1e-4f)
             wave.ModParam((uint16_t)kDest[d].id, sum[d]);
     for (int d = 0; d < kNumDest; ++d) applied[d] = sum[d];
-    // ---- the slots: each instance renders into its own buffer, then its slot's inserts, level and pan; into the mix
-    // and the sends, or (the slot Beads takes) into Beads alone. Samplers render last, each resampling the mix so far.
+    // ---- the slots: each instance renders into its own buffer (the jobs, which can run on several cores), then its
+    // slot's inserts, level and pan; then, in a fixed order, into the mix and the sends, or (the slot Beads takes)
+    // into Beads alone (fl_render_end). Samplers render last, each resampling the mix so far.
     for (int k = 0; k < 2; ++k) for (int i = 0; i < kBlock; ++i) sendL[k][i] = sendR[k][i] = 0.f;
-    const int beadsSlot = Live(8) && beads.on && bdt.src >= 1 && bdt.src <= kNumSlots && bdt.src != instSlot[8] ? bdt.src : 0;
-    if (beadsSlot) for (int i = 0; i < kBlock; ++i) srcL[i] = srcR[i] = 0.f;
-    static float bufL[kBlock], bufR[kBlock], mono[kBlock];
-    // a slot's chain on its instance's block (l, r), then into the mix / sends / Beads
-    auto chain = [&](int s, float *l, float *r, float extra) {
-        Slot &k = slots[s];
-        for (Insert &in : k.ins) if (in.type) in.Process(l, r, kBlock, sampleRate);
-        const float g = k.level * extra, gl = g * (k.pan > 0.f ? 1.f - k.pan : 1.f), gr = g * (k.pan < 0.f ? 1.f + k.pan : 1.f);
-        if (s == beadsSlot) { for (int i = 0; i < kBlock; ++i) { srcL[i] += l[i] * gl; srcR[i] += r[i] * gr; } return; }
-        for (int i = 0; i < kBlock; ++i) { l[i] *= gl; r[i] *= gr; outL[i] += l[i]; outR[i] += r[i]; }
-        for (int j = 0; j < 2; ++j)
-            if (k.send[j] > 0.f)
-                for (int i = 0; i < kBlock; ++i) { sendL[j][i] += l[i] * k.send[j]; sendR[j][i] += r[i] * k.send[j]; }
-    };
-    auto zero = [&]() { for (int i = 0; i < kBlock; ++i) bufL[i] = bufR[i] = 0.f; };
-    // osc440 A (its own buffer: the page's spectrum reads it)
-    for (int i = 0; i < kBlock; ++i) waveL[i] = waveR[i] = 0.f;
-    if (Live(1)) { wave.Render(waveL, waveR, kBlock); chain(instSlot[1], waveL, waveR, 1.f); }
-    // osc440 B (rendered while it plays, and for 4 s of tails after it is muted)
+    rBeadsSlot = Live(8) && beads.on && bdt.src >= 1 && bdt.src <= kNumSlots && bdt.src != instSlot[8] ? bdt.src : 0;
+    if (rBeadsSlot) for (int i = 0; i < kBlock; ++i) srcL[i] = srcR[i] = 0.f;
+    // osc440 B: rendered while it plays, and for 4 s of tails after it is muted
     if (!wave2.mute) wave2Quiet = 0;
     else if (wave2Quiet != ~0u) ++wave2Quiet;
-    if (Live(5) && wave2Quiet < (unsigned)(4.f * sampleRate / kBlock)) { zero(); wave2.Render(bufL, bufR, kBlock); chain(instSlot[5], bufL, bufR, 1.f); }
+    for (bool &b : iOn) b = false;
+}
+
+// a slot's inserts, level and pan on its instance's block, in place (a job's last step)
+static void SlotProcess(int s, float *l, float *r, float extra)
+{
+    Slot &k = slots[s];
+    for (Insert &in : k.ins) if (in.type) in.Process(l, r, kBlock, sampleRate);
+    const float g = k.level * extra, gl = g * (k.pan > 0.f ? 1.f - k.pan : 1.f), gr = g * (k.pan < 0.f ? 1.f + k.pan : 1.f);
+    for (int i = 0; i < kBlock; ++i) { l[i] *= gl; r[i] *= gr; }
+}
+// then into the mix and the sends, or into Beads (core 0, in the slots' fixed order)
+static void SlotMix(int s, const float *l, const float *r)
+{
+    const Slot &k = slots[s];
+    if (s == rBeadsSlot) { for (int i = 0; i < kBlock; ++i) { srcL[i] += l[i]; srcR[i] += r[i]; } return; }
+    for (int i = 0; i < kBlock; ++i) { outL[i] += l[i]; outR[i] += r[i]; }
+    for (int j = 0; j < 2; ++j)
+        if (k.send[j] > 0.f)
+            for (int i = 0; i < kBlock; ++i) { sendL[j][i] += l[i] * k.send[j]; sendR[j][i] += r[i] * k.send[j]; }
+}
+// The render jobs, independent of each other (they share nothing they write): 0 osc440 A, 1 osc440 B, 2 the drum
+// machines, the basses and the modal voice. The last stays one job, in this order: Plaits' drums and Elements draw
+// from stmlib's one random generator, so they draw in the same order on any number of cores.
+API int fl_render_jobs() { return 3; }
+API void fl_render_job(int j)
+{
+    if (j == 0)
+    {
+        for (int i = 0; i < kBlock; ++i) waveL[i] = waveR[i] = 0.f;
+        if (Live(1)) { wave.Render(waveL, waveR, kBlock); SlotProcess(instSlot[1], waveL, waveR, 1.f); iOn[1] = true; }
+        return;
+    }
+    if (j == 1)
+    {
+        if (Live(5) && wave2Quiet < (unsigned)(4.f * sampleRate / kBlock))
+        {
+            float *l = iL[5], *r = iR[5];
+            for (int i = 0; i < kBlock; ++i) l[i] = r[i] = 0.f;
+            wave2.Render(l, r, kBlock); SlotProcess(instSlot[5], l, r, 1.f); iOn[5] = true;
+        }
+        return;
+    }
+    float mono[kBlock];
     // the drum machines and the basses: mono -> VCF -> level
     for (const DrumInst &D : kDrumInst)
         if (Live(D.id) && D.t->on)
@@ -469,8 +510,9 @@ API void fl_render()
             for (int i = 0; i < kBlock; ++i) mono[i] = 0.f;
             D.d->Render(mono, kBlock);
             RunVcf(*D.t, mono, D.d->AllTriggers());
-            for (int i = 0; i < kBlock; ++i) bufL[i] = bufR[i] = mono[i] * D.t->level;
-            chain(instSlot[D.id], bufL, bufR, 1.f);
+            float *l = iL[D.id], *r = iR[D.id];
+            for (int i = 0; i < kBlock; ++i) l[i] = r[i] = mono[i] * D.t->level;
+            SlotProcess(instSlot[D.id], l, r, 1.f); iOn[D.id] = true;
         }
     for (const BassInst &B : kBassInst)
         if (Live(B.id) && B.t->on)
@@ -478,11 +520,31 @@ API void fl_render()
             for (int i = 0; i < kBlock; ++i) mono[i] = 0.f;
             B.b->Render(mono, kBlock);
             RunVcf(*B.t, mono, B.b->Triggers());
-            for (int i = 0; i < kBlock; ++i) bufL[i] = bufR[i] = mono[i] * B.t->level;
-            chain(instSlot[B.id], bufL, bufR, 1.f);
+            float *l = iL[B.id], *r = iR[B.id];
+            for (int i = 0; i < kBlock; ++i) l[i] = r[i] = mono[i] * B.t->level;
+            SlotProcess(instSlot[B.id], l, r, 1.f); iOn[B.id] = true;
         }
     // the modal voice (while a note is held and until its tail has died away)
-    if (Live(7) && modal.Awake()) { zero(); modal.Render(bufL, bufR, kBlock); chain(instSlot[7], bufL, bufR, 1.f); }
+    if (Live(7) && modal.Awake())
+    {
+        float *l = iL[7], *r = iR[7];
+        for (int i = 0; i < kBlock; ++i) l[i] = r[i] = 0.f;
+        modal.Render(l, r, kBlock); SlotProcess(instSlot[7], l, r, 1.f); iOn[7] = true;
+    }
+}
+
+API void fl_render_end()
+{
+    // the jobs' blocks into the mix and the sends, in the slots' fixed order
+    static const int kOrder[7] = {1, 5, 3, 9, 6, 10, 7};
+    for (int id : kOrder)
+        if (iOn[id]) SlotMix(instSlot[id], id == 1 ? waveL : iL[id], id == 1 ? waveR : iR[id]);
+    static float bufL[kBlock], bufR[kBlock];
+    const int beadsSlot = rBeadsSlot;
+    const bool tick = rTick, beadsLane = rLane;
+    const float *sum = rSum;
+    auto chain = [&](int s, float *l, float *r, float extra) { SlotProcess(s, l, r, extra); SlotMix(s, l, r); };
+    auto zero = [&]() { for (int i = 0; i < kBlock; ++i) bufL[i] = bufR[i] = 0.f; };
     // the samplers: sampler B, then A, each resampling the mix so far, then playing (sample -> VCF -> AMP)
     struct SmpInst { Sampler *s; SmpTrack *t; int id; };
     const SmpInst kSmp[2] = {{&smp2, &trk2, 4}, {&smp, &trk, 2}};
@@ -525,19 +587,42 @@ API void fl_render()
         }
         beads.inLevel = b.inLevel; beads.outLevel = b.outLevel;
     }
-    // the sends' returns
-    sendFx.Process(sendL[0], sendR[0], sendL[1], sendR[1], outL, outR, kBlock, clk.bpm);
     lastNoteOns = wave.noteOns;
+    // the master's input for this block: the mix and the sends (fl_render_master, maybe on another core)
+    Master &m = master[k_master = (k_master + 1) & 1];
+    for (int i = 0; i < kBlock; ++i) { m.L[i] = outL[i]; m.R[i] = outR[i]; }
+    for (int j = 0; j < 2; ++j) for (int i = 0; i < kBlock; ++i) { m.sL[j][i] = sendL[j][i]; m.sR[j][i] = sendR[j][i]; }
+    m.bpm = clk.bpm;
+}
+
+// The master: the sends' returns, the soft limit, the Vinyl Sim, on the block fl_render_end left (k: fl_render_end's
+// return), into the output (fl_left / fl_right). Nothing here draws random numbers or touches what the next block's
+// begin and jobs do, so it can run on its own core one block behind.
+API int fl_render_last() { return k_master; }
+API void fl_render_master(int k)
+{
+    Master &m = master[k & 1];
+    sendFx.Process(m.sL[0], m.sR[0], m.sL[1], m.sR[1], m.L, m.R, kBlock, m.bpm);
     for (int i = 0; i < kBlock; ++i)   // soft limit above 0.8 so the sum stays inside +-1
     {
-        float *p[2] = {&outL[i], &outR[i]};
+        float *p[2] = {&m.L[i], &m.R[i]};
         for (float *x : p)
         {
             float a = std::fabs(*x);
             if (a > 0.8f) *x = std::copysign(0.8f + 0.2f * std::tanh((a - 0.8f) * 5.f), *x);
         }
     }
-    if (vin.on) vinyl.ProcessFloat(outL, outR, kBlock, vin.gin, vin.gout);
+    if (vin.on) vinyl.ProcessFloat(m.L, m.R, kBlock, vin.gin, vin.gout);
+    for (int i = 0; i < kBlock; ++i) { finL[i] = m.L[i]; finR[i] = m.R[i]; }
+}
+
+// one block, all on this core: the jobs in order (the page, the host renderer)
+API void fl_render()
+{
+    fl_render_begin();
+    for (int j = 0; j < fl_render_jobs(); ++j) fl_render_job(j);
+    fl_render_end();
+    fl_render_master(fl_render_last());
 }
 
 // ---- the Vinyl Sim: 0 on, 1 comp, 2 noise, 3 wow (0..127), 4 input, 5 output (dB), 6 compressor (0 firmware,
@@ -559,11 +644,11 @@ API void fl_vin_set(int key, float v)
 }
 // the lowest compressor gain since the last call (1 = no reduction)
 API float fl_vin_gain() { return vinyl.TakeMinGain(); }
-API float *fl_left() { return outL; }
+API float *fl_left() { return finL; }
 // the external input: the platform writes FL_BLOCK frames here before each fl_render (Beads' input 8)
 API float *fl_in_left() { return inL; }
 API float *fl_in_right() { return inR; }
-API float *fl_right() { return outR; }
+API float *fl_right() { return finR; }
 API int fl_block() { return kBlock; }
 
 // the sst-filters models filter 1 and 2 choose from (osc440 parameters 20 and 21)

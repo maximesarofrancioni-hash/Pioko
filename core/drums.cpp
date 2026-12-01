@@ -18,9 +18,9 @@ struct Engines
 	plaits::SyntheticSnareDrum ssd;
 	plaits::HiHat<plaits::SquareNoise, plaits::SwingVCA, true, false> hatA[2];   // [closed, open], model 0
 	plaits::HiHat<plaits::RingModNoise, plaits::LinearVCA, false, true> hatB[2];  // model 1
+	float t1[32], t2[32], buf[32];		// scratch: each machine its own (they can render on different cores)
 };
 Engines g_eng[Drums::kInstances];
-float g_t1[32], g_t2[32], g_buf[32];
 }
 
 void Drums::Init (float sampleRate, int id)
@@ -78,22 +78,22 @@ void Drums::Render (float *out, int n)
 		case kKick:
 			if (d.model == 0)
 				e.abd.Render (false, trig, acc, f, d.tone, d.decay, fminf (d.extra * 4.f, 1.f),
-					      fmaxf (fminf (d.extra * 4.f - 1.f, 1.f), 0.f), g_buf, (size_t) n);
+					      fmaxf (fminf (d.extra * 4.f - 1.f, 1.f), 0.f), e.buf, (size_t) n);
 			else
 				e.sbd.Render (false, trig, acc, f, d.tone, d.decay, 0.4f - 0.25f * d.decay * d.decay,
-					      fminf (d.extra * 2.f, 1.f), fmaxf (d.extra * 2.f - 1.f, 0.f), g_buf, (size_t) n);
+					      fminf (d.extra * 2.f, 1.f), fmaxf (d.extra * 2.f - 1.f, 0.f), e.buf, (size_t) n);
 			break;
 		case kSnare:
-			if (d.model == 0) e.asd.Render (false, trig, acc, f, d.tone, d.decay, d.extra, g_buf, (size_t) n);
-			else e.ssd.Render (false, trig, acc, f, d.tone, d.decay, d.extra, g_buf, (size_t) n);
+			if (d.model == 0) e.asd.Render (false, trig, acc, f, d.tone, d.decay, d.extra, e.buf, (size_t) n);
+			else e.ssd.Render (false, trig, acc, f, d.tone, d.decay, d.extra, e.buf, (size_t) n);
 			break;
 		default:
 			if (d.model == 0)
-				e.hatA[i - kClosed].Render (false, trig, acc, f, d.tone, d.decay, d.extra, g_t1, g_t2, g_buf, (size_t) n);
+				e.hatA[i - kClosed].Render (false, trig, acc, f, d.tone, d.decay, d.extra, e.t1, e.t2, e.buf, (size_t) n);
 			else
-				e.hatB[i - kClosed].Render (false, trig, acc, f, d.tone, d.decay, d.extra, g_t1, g_t2, g_buf, (size_t) n);
+				e.hatB[i - kClosed].Render (false, trig, acc, f, d.tone, d.decay, d.extra, e.t1, e.t2, e.buf, (size_t) n);
 			break;
 		}
-		for (int k = 0; k < n; k++) out[k] += g_buf[k] * d.level;
+		for (int k = 0; k < n; k++) out[k] += e.buf[k] * d.level;
 	}
 }

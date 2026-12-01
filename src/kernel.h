@@ -14,6 +14,8 @@
 #include <circle/sound/i2ssoundbasedevice.h>
 #include <circle/spimaster.h>
 #include <circle/types.h>
+#include <circle/multicore.h>
+#include <circle/memory.h>
 #include "config.h"
 #include "screens.h"
 
@@ -22,6 +24,14 @@ enum TShutdownMode
 	ShutdownNone,
 	ShutdownHalt,
 	ShutdownReboot
+};
+
+// cores 1 and 2 render osc440 A and B each block, core 3 the master (one block behind), core 0 the rest
+class CPyokoCores : public CMultiCoreSupport
+{
+public:
+	CPyokoCores (void) : CMultiCoreSupport (CMemorySystem::Get ()) {}
+	void Run (unsigned nCore) override;
 };
 
 class CKernel
@@ -35,6 +45,7 @@ public:
 
 private:
 	void FillQueue (unsigned nFrames);
+	void Render (void);			// one block: on the cores when they run, else on this one
 	void HandleKey (char c);
 	void PollButtons (void);
 	void PrintHelp (void);
@@ -71,6 +82,7 @@ private:
 	CCPUThrottle		m_CPUThrottle;
 	CLogger			m_Logger;
 	CI2SSoundBaseDevice	m_Sound;
+	CPyokoCores		m_Cores;
 #if PIN_NEXT_PRESET
 	CGPIOPin		m_NextPin;
 #endif

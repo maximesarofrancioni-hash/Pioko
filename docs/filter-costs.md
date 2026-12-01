@@ -142,3 +142,22 @@ is off costs nothing.
 
 Routing every track through its own buffer, its inserts, level, pan and sends changed no sample of the eight scenes
 (16-bit output) before they were given effects.
+
+## The Pi 4's cores
+
+Each 32-frame block: core 0 runs the sequencing (`fl_render_begin`), then three jobs (`fl_render_job`) run at once -
+osc440 A on core 1, osc440 B on core 2, the drum machines, basses and modal voice on core 0 - then core 0 mixes them
+in the slots' order with the samplers and Beads (`fl_render_end`), and core 3 runs the master - the sends' returns,
+the limit, the Vinyl Sim - one block behind (`fl_render_master`), while the next block renders. The jobs share
+nothing they write (the drum machines' scratch and the quad filter's scratch were made per machine / per call for
+this). The drums and the modal voice stay one job, in their order, because Plaits' drums and Elements draw from
+stmlib's one random generator; Beads, which draws from it too, stays on core 0 after the jobs. So the output is the
+one-core output, sample for sample, one block (0.7 ms) later: `MC=1 ./host/render` runs the same split on threads,
+and all eight scenes check out.
+
+Where the work goes (callgrind, 6 s, instructions): Dub techno - the jobs 0.86 G (osc440 A 0.59 G), the rest 0.79 G
+(the Vinyl Sim 0.40 G, Beads 0.25 G); Ambient - the jobs 1.31 G (both osc440s), the rest 0.44 G (Beads 0.25 G);
+Modal - the jobs 1.81 G (osc440 A 1.04 G, the modal voice 0.52 G), the rest 0.54 G (the Vinyl Sim 0.40 G). With the
+master on core 3, the longest core's share is about osc440 A's, or core 0's sequencing, third job, samplers and
+Beads, whichever is longer. On this PC's shared threads the split renders 1.3-1.8x faster; the Pi's own cores, not
+shared with anything, should do better - its DSP load line now reports the longest core's share of real time.

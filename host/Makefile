@@ -32,7 +32,7 @@ SCREEN = ../web/screen/fl_ui.c $(MPK4)/gfx.c $(MPK4)/ui/ui_boot.c
 all: render screens
 
 render: Makefile render.cpp $(CORE) $(OSC) $(MIS) $(wildcard ../core/*.h ../core/*/*.h $(O)/*/*.h)
-	$(CXX) $(CXXFLAGS) render.cpp $(CORE) $(OSC) $(MIS) -o $@
+	$(CXX) $(CXXFLAGS) render.cpp $(CORE) $(OSC) $(MIS) -o $@ -pthread
 
 # the Pi's display (src/screens.cpp + the page's screens), drawn to PPMs:  ./host/screens OUTDIR
 screen-objs/%.o: %.c

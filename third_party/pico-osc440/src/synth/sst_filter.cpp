@@ -230,7 +230,9 @@ void SstQuad::process_block(float* const x[4], size_t n) {
   }
   {
     // branch-free: a lane sitting out reads zeros and writes to a scratch buffer
-    alignas(16) static float zeros[kMaxBlock] = {}, scratch[kMaxBlock];
+    // zeros: read only; scratch: on the stack, as two quads can run at once (Pyoko renders its osc440s on two cores)
+    alignas(16) static const float zeros[kMaxBlock] = {};
+    alignas(16) float scratch[kMaxBlock];
     const float* in[4];
     float* out[4];
     for (int l = 0; l < 4; ++l) {
