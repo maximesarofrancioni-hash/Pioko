@@ -29,6 +29,11 @@ bool MonoBass::Hit (int step) const
 void MonoBass::Tick (int step, int bar, double sp16)
 {
 	if (!Hit (step)) return;
+	Play (step, bar, sp16, step % 4 == 0 ? 1.f : 0.8f, 0, 1.f);
+}
+
+void MonoBass::Play (int step, int bar, double sp16, float vel, int transpose, float gateMul)
+{
 	const Chord &c = chords::Get (g_progression, bar);
 	int root = c.bass - 12 + 12 * octave, n = root;
 	switch (pattern)
@@ -45,7 +50,7 @@ void MonoBass::Tick (int step, int bar, double sp16)
 	default: break;
 	}
 	m_count++;
-	Note (n, step % 4 == 0 ? 1.f : 0.8f, gate * sp16);
+	Note (n + transpose, vel, gate * gateMul * sp16);
 }
 
 void MonoBass::Note (int note, float vel, double gateSamples)

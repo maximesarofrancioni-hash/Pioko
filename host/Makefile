@@ -12,7 +12,7 @@ CXXFLAGS += -msse4.1
 endif
 
 CORE = ../core/engine.cpp ../core/scenes.cpp ../core/wave_lane.cpp ../core/mods/mods.cpp ../core/sampler.cpp ../core/fx/vinyl.cpp \
-	../core/chords.cpp ../core/drums.cpp ../core/bass.cpp ../core/modal.cpp ../core/fx/trackfx.cpp
+	../core/chords.cpp ../core/drums.cpp ../core/bass.cpp ../core/modal.cpp ../core/fx/trackfx.cpp ../core/stepseq.cpp
 OSC = $(O)/synth/sst_filter.cpp $(O)/dsp/buffer.cpp $(O)/dsp/interpolate.cpp $(O)/synth/saw_osc.cpp \
 	$(O)/synth/saw_tables.cpp $(O)/synth/adsr.cpp $(O)/synth/wavetable_osc.cpp $(O)/synth/wavetable_data.cpp \
 	$(O)/synth/wavetable_plaits.cpp $(O)/synth/oscillator.cpp $(O)/synth/dadsr.cpp $(O)/synth/mseg.cpp \

@@ -17,6 +17,9 @@ class WaveLane
 
     // Called on every 16th step (0..15) of bar `bar`; samplesPer16th sets the gate length.
     void Tick(int step, int bar, double samplesPer16th);
+    // One hit of its style (chords / arp / bass) on bar `bar`'s chord, from the step sequencer: velocity, gate in
+    // samples, transposed by `transpose` semitones
+    void Play(int bar, float vel, double gateSamples, int transpose);
     // Adds n frames (multiple of 16) of the wave lane into L/R.
     void Render(float *L, float *R, int n);
     void AllNotesOff();

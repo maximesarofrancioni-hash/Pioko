@@ -18,6 +18,7 @@
 #include "synth/sst_filter.h"
 #include "fx/vinyl.h"
 #include "fx/trackfx.h"
+#include "stepseq.h"
 #include "config/audio_config.h"
 #include <cmath>
 static constexpr int kBlock = FL_BLOCK;   // frames per fl_render()
@@ -60,7 +61,7 @@ struct BassInst { MonoBass *b; SmpTrack *t; int id; };
 static const DrumInst kDrumInst[2] = {{&drums, &drumTrk, 3}, {&drums2, &drumTrk2, 9}};
 static const BassInst kBassInst[2] = {{&bass, &bassTrk, 6}, {&bass2, &bassTrk2, 10}};
 static ModalTrack modal;              // track 7: its own on / level / sequencer; no VCF (Elements has its own)
-static int waveSel = 0, smpSel = 0;    // the instance the fl_wave_* / fl_smp_* calls address
+static int waveSel = 0;                // the instance the fl_wave_* calls address
 static float smpInfo[32];
 static uint8_t smpOv[256];
 static WaveLane wave, wave2;
@@ -106,6 +107,11 @@ static int instSlot[kNumInst + 1];     // the slot holding each instance (0: non
 static void SlotMap() { for (int i = 0; i <= kNumInst; ++i) instSlot[i] = 0; for (int s = 1; s <= kNumSlots; ++s) if (slots[s].inst) instSlot[slots[s].inst] = s; }
 static inline bool Live(int inst) { return instSlot[inst] != 0; }
 static SendFx sendFx;
+// each slot's step sequencer (on: it plays the slot's machine instead of its own lane, Marbles or the register)
+static StepSeq seqs[kNumSlots + 1];
+static inline bool StepOn(int inst) { return Live(inst) && seqs[instSlot[inst]].on; }
+static inline bool Seq(int inst) { return Live(inst) && !seqs[instSlot[inst]].on; }   // its own sequencing plays
+static bool beadsStepSeed = false;
 static float sendL[2][kBlock], sendR[2][kBlock];
 
 #define API extern "C" __attribute__((used, visibility("default")))   // exported from the WebAssembly build
@@ -126,6 +132,8 @@ API void fl_init(float sr)
     for (int s = 1; s <= kNumSlots; ++s) { Slot &k = slots[s]; k.inst = s; k.level = 1.f; k.pan = 0.f; k.send[0] = k.send[1] = 0.f; k.ins[0].SetType(0); k.ins[1].SetType(0); }
     SlotMap();
     sendFx.Init(sr);
+    for (StepSeq &q : seqs) q.Reset();
+    StepSeq::fill = false;
     ResetTrack(trk); ResetTrack(trk2); ResetTrack(drumTrk); ResetTrack(bassTrk); ResetTrack(drumTrk2); ResetTrack(bassTrk2);
     drumTrk.on = false; bassTrk.on = false; drumTrk2.on = false; bassTrk2.on = false;
     mods::MarblesInit(sr / kBlock);
@@ -186,6 +194,83 @@ static void RunVcf(SmpTrack &t, float *buf, unsigned trigs)
     t.env *= envK;
 }
 
+// ---- the step sequencers' trigs on the machines, and their parameter locks
+// Lock codes: 0-99 the slot's (fl_slot_set: 2 level, 3 pan, 4 / 5 sends, 11-13 / 21-23 the inserts' controls),
+// 1000 + id an osc440 parameter, 2000 + key fl_trk_set's (VCF 10-19, bass 20-32, modal 40-60), 3000 + key the
+// sampler's (fl_smp_set), 4000 + voice * 20 + key a drum voice's, 5000 + key Beads' (fl_mod_set 3).
+API void fl_slot_set(int s, int key, float v);
+API float fl_slot_get(int s, int key);
+API void fl_trk_set(int t, int key, float v);
+API float fl_trk_get(int t, int key);
+API void fl_smp_set(int key, float v);
+API float fl_smp_get(int key);
+API void fl_drum_set(int voice, int key, float v);
+API float fl_drum_get(int voice, int key);
+API void fl_mod_set(int group, int key, float v);
+API float fl_mod_get(int group, int key);
+static int smpSel = 0, drumSel = 0;    // the sampler / drum machine the fl_smp_* / fl_drum_* calls address
+static float LockGet(int inst, int code)
+{
+    const int s = instSlot[inst];
+    if (code < 1000) return fl_slot_get(s, code);
+    if (code < 2000) return (inst == 5 ? wave2 : wave).Param((uint16_t)(code - 1000));
+    if (code < 3000) return fl_trk_get(inst, code - 2000);
+    if (code < 4000) { int o = smpSel; smpSel = inst == 4; float v = fl_smp_get(code - 3000); smpSel = o; return v; }
+    if (code < 5000) { int o = drumSel; drumSel = inst == 9; float v = fl_drum_get((code - 4000) / 20, (code - 4000) % 20); drumSel = o; return v; }
+    return fl_mod_get(3, code - 5000);
+}
+static void LockSet(int inst, int code, float v)
+{
+    const int s = instSlot[inst];
+    if (code < 1000) fl_slot_set(s, code, v);
+    else if (code < 2000) (inst == 5 ? wave2 : wave).SetParam((uint16_t)(code - 1000), v);
+    else if (code < 3000) fl_trk_set(inst, code - 2000, v);
+    else if (code < 4000) { int o = smpSel; smpSel = inst == 4; fl_smp_set(code - 3000, v); smpSel = o; }
+    else if (code < 5000) { int o = drumSel; drumSel = inst == 9; fl_drum_set((code - 4000) / 20, (code - 4000) % 20, v); drumSel = o; }
+    else fl_mod_set(3, code - 5000, v);
+}
+// each slot's locks in force (until its next trig): the parameter and the value it had
+static struct { int inst = 0, code[4] = {-1, -1, -1, -1}; float base[4] = {}; } held[kNumSlots + 1];
+static void LocksRestore(int s)
+{
+    for (int k = 0; k < 4; ++k)
+        if (held[s].code[k] >= 0 && Live(held[s].inst)) LockSet(held[s].inst, held[s].code[k], held[s].base[k]);
+    for (int &c : held[s].code) c = -1;
+}
+static void StepFire(int s, int i, int rt, float vel)
+{
+    StepSeq &q = seqs[s];
+    const StepTrig &T = q.s[i];
+    const int inst = slots[s].inst;
+    const double sp16 = sampleRate * 60.0 / clk.bpm / 4.0;
+    if (rt == 0)
+    {
+        if (!q.Pass(i)) return;
+        LocksRestore(s);
+        held[s].inst = inst;
+        for (int k = 0; k < 4; ++k)
+            if (T.lock[k] >= 0) { held[s].code[k] = T.lock[k]; held[s].base[k] = LockGet(inst, T.lock[k]); LockSet(inst, T.lock[k], T.lockV[k]); }
+        if (T.retrig) q.Retrigs(i, sp16);
+    }
+    const int step = (clk.step + 15) % 16, bar = clk.bar;
+    switch (kInstKind[inst])
+    {
+    case kMOsc: { WaveLane &w = inst == 5 ? wave2 : wave; if (!w.mute) w.Play(bar, vel, w.gate * T.len * sp16, T.note); break; }
+    case kMSmp: (inst == 4 ? smp2 : smp).Fire(step, bar, sp16, T.note, vel); break;
+    case kMDrums:
+    {
+        const DrumInst &D = kDrumInst[inst == 9];
+        if (!D.t->on) break;
+        const int mask = T.note ? T.note : 1;
+        for (int v = 0; v < Drums::kVoices; ++v) if ((mask >> v & 1) && D.d->v[v].on) D.d->Trigger(v, vel);
+        break;
+    }
+    case kMBass: { const BassInst &B = kBassInst[inst == 10]; if (B.t->on) B.b->Play(step, bar, sp16, vel, T.note, T.len); break; }
+    case kMModal: if (modal.on) modal.Play(step, bar, sp16, vel, T.note, T.len); break;
+    case kMBeads: beadsStepSeed = true; break;
+    }
+}
+
 API void fl_render()
 {
     for (int i = 0; i < kBlock; ++i) outL[i] = outR[i] = 0.f;
@@ -204,39 +289,39 @@ API void fl_render()
         lastStep = st; lastBar = bar;
         double sp16 = sampleRate * 60.0 / clk.bpm / 4.0;
         int step = (st + 15) % 16;
-        if (Live(1)) wave.Tick(step, bar, sp16);
-        smp.external = trk.seq != 0;
-        if (Live(2)) smp.Tick(step, bar, sp16);
+        if (Seq(1)) wave.Tick(step, bar, sp16);
+        smp.external = trk.seq != 0 || StepOn(2);
+        if (Live(2)) smp.Tick(step, bar, sp16);   // (its recording arms on the downbeat)
         // the new tracks, on their own lanes
-        if (!wave2.mute && Live(5)) wave2.Tick(step, bar, sp16);
-        smp2.external = trk2.seq != 0;
+        if (!wave2.mute && Seq(5)) wave2.Tick(step, bar, sp16);
+        smp2.external = trk2.seq != 0 || StepOn(4);
         if (Live(4)) smp2.Tick(step, bar, sp16);
-        for (const DrumInst &D : kDrumInst) if (Live(D.id) && D.t->on && D.t->seq == 0) D.d->Tick(step);
-        for (const BassInst &B : kBassInst) if (Live(B.id) && B.t->on && B.t->seq == 0) B.b->Tick(step, bar, sp16);
-        if (Live(7) && modal.on && modal.seq == 0) modal.Tick(step, bar, sp16);
-        bool shiftNew = (!wave2.mute && Live(5) && wave2.mode == WaveLane::kShift) || (smp2.on && Live(4) && trk2.seq == 2) ||
-                        (Live(7) && modal.on && modal.seq == 2);
-        for (const DrumInst &D : kDrumInst) shiftNew = shiftNew || (Live(D.id) && D.t->on && D.t->seq == 2);
-        for (const BassInst &B : kBassInst) shiftNew = shiftNew || (Live(B.id) && B.t->on && B.t->seq == 2);
-        if ((Live(1) && wave.mode == WaveLane::kShift) || (Live(2) && trk.seq == 2) || shiftNew)
+        for (const DrumInst &D : kDrumInst) if (Seq(D.id) && D.t->on && D.t->seq == 0) D.d->Tick(step);
+        for (const BassInst &B : kBassInst) if (Seq(B.id) && B.t->on && B.t->seq == 0) B.b->Tick(step, bar, sp16);
+        if (Seq(7) && modal.on && modal.seq == 0) modal.Tick(step, bar, sp16);
+        bool shiftNew = (!wave2.mute && Seq(5) && wave2.mode == WaveLane::kShift) || (smp2.on && Seq(4) && trk2.seq == 2) ||
+                        (Seq(7) && modal.on && modal.seq == 2);
+        for (const DrumInst &D : kDrumInst) shiftNew = shiftNew || (Seq(D.id) && D.t->on && D.t->seq == 2);
+        for (const BassInst &B : kBassInst) shiftNew = shiftNew || (Seq(B.id) && B.t->on && B.t->seq == 2);
+        if ((Seq(1) && wave.mode == WaveLane::kShift) || (Seq(2) && trk.seq == 2) || shiftNew)
         {
             // the register advances on every 16th (once, whichever tracks it plays); the gate mode decides which
             // steps play: each track's Euclidean hits, bit 0, or every 16th
             bool bit0 = false;
             int n = shiftReg.Step(bit0);
-            if (Live(1) && wave.mode == WaveLane::kShift && (shiftReg.gateMode == 0 ? wave.Hit(step) : (shiftReg.gateMode == 1 ? bit0 : true)))
+            if (Seq(1) && wave.mode == WaveLane::kShift && (shiftReg.gateMode == 0 ? wave.Hit(step) : (shiftReg.gateMode == 1 ? bit0 : true)))
                 wave.ExternalNote(45 + 12 * wave.octave + n - 12, step % 4 == 0 ? 0.95f : 0.8f, wave.gate * sp16);
-            if (Live(2) && trk.seq == 2 && smp.on && (shiftReg.gateMode == 0 ? smp.Hit(step) : (shiftReg.gateMode == 1 ? bit0 : true)))
+            if (Seq(2) && trk.seq == 2 && smp.on && (shiftReg.gateMode == 0 ? smp.Hit(step) : (shiftReg.gateMode == 1 ? bit0 : true)))
                 smp.Trigger((shiftReg.reg & 0xff) * smp.NumSlices() / 256);   // the register's low byte picks the slice
             if (shiftNew)
             {
                 auto gate = [&](bool hit) { return shiftReg.gateMode == 0 ? hit : (shiftReg.gateMode == 1 ? bit0 : true); };
-                if (!wave2.mute && Live(5) && wave2.mode == WaveLane::kShift && gate(wave2.Hit(step)))
+                if (!wave2.mute && Seq(5) && wave2.mode == WaveLane::kShift && gate(wave2.Hit(step)))
                     wave2.ExternalNote(45 + 12 * wave2.octave + n - 12, step % 4 == 0 ? 0.95f : 0.8f, wave2.gate * sp16);
-                if (Live(4) && smp2.on && trk2.seq == 2 && gate(smp2.Hit(step)))
+                if (Seq(4) && smp2.on && trk2.seq == 2 && gate(smp2.Hit(step)))
                     smp2.Trigger(((shiftReg.reg >> 8) & 0xff) * smp2.NumSlices() / 256);   // the next byte for this one
                 for (const DrumInst &D : kDrumInst)
-                    if (Live(D.id) && D.t->on && D.t->seq == 2)     // the register's bits: kick bit 0, snare 3, hats 1 and 6
+                    if (Seq(D.id) && D.t->on && D.t->seq == 2)     // the register's bits: kick bit 0, snare 3, hats 1 and 6
                     {
                         static const int kBit[Drums::kVoices] = {0, 3, 1, 6};
                         for (int v = 0; v < Drums::kVoices; ++v)
@@ -244,18 +329,21 @@ API void fl_render()
                                 D.d->Trigger(v, step % 4 == 0 ? 0.9f : 0.6f);
                     }
                 for (const BassInst &B : kBassInst)
-                    if (Live(B.id) && B.t->on && B.t->seq == 2 && gate(B.b->Hit(step)))
+                    if (Seq(B.id) && B.t->on && B.t->seq == 2 && gate(B.b->Hit(step)))
                         B.b->Note(33 + 12 * B.b->octave + n, step % 4 == 0 ? 1.f : 0.8f, B.b->gate * sp16);
-                if (Live(7) && modal.on && modal.seq == 2 && gate(modal.Hit(step)))
+                if (Seq(7) && modal.on && modal.seq == 2 && gate(modal.Hit(step)))
                     modal.Note(57 + 12 * modal.octave + n - 12, step % 4 == 0 ? 0.9f : 0.7f, modal.gate * sp16);
             }
         }
-        beadsLane = BeadsHit(step);
+        beadsLane = Seq(8) && BeadsHit(step);
+        // the step sequencers: the trigs due in this 16th
+        for (int s = 1; s <= kNumSlots; ++s)
+            if (seqs[s].on && slots[s].inst) seqs[s].Tick((long)bar * 16 + step, sp16);
         tick = true;
     }
     // Marbles, every block, clocked by the 16ths
     mods::MarblesStep(marbles, tick);
-    if (Live(1) && wave.mode == WaveLane::kMarbles)
+    if (Seq(1) && wave.mode == WaveLane::kMarbles)
     {
         double sp16 = sampleRate * 60.0 / clk.bpm / 4.0;
         for (int c = 0; c < 3; c += 2)          // t1 plays X1, t3 plays X3
@@ -269,22 +357,22 @@ API void fl_render()
         float u = (marbles.x[c] - kLo[r]) / (kHi[r] - kLo[r]);
         return u < 0.f ? 0.f : (u > 0.999f ? 0.999f : u);
     };
-    if (Live(2) && trk.seq == 1 && smp.on && marbles.rise[1])          // t2 plays the sampler, X2 picks the slice
+    if (Seq(2) && trk.seq == 1 && smp.on && marbles.rise[1])          // t2 plays the sampler, X2 picks the slice
         smp.Trigger((int)(unitX(1) * smp.NumSlices()));
     // the new tracks: osc440 2 on t3 / X3, sampler 2 on t3 (X3 the slice), the bass on t1 / X1, the drums on all three
     {
         double sp16 = sampleRate * 60.0 / clk.bpm / 4.0;
-        if (!wave2.mute && Live(5) && wave2.mode == WaveLane::kMarbles && marbles.rise[2])
+        if (!wave2.mute && Seq(5) && wave2.mode == WaveLane::kMarbles && marbles.rise[2])
             wave2.ExternalNote(45 + 12 * wave2.octave + (int)std::lround(marbles.x[2] * 12.f), 0.8f, wave2.gate * sp16);
-        if (Live(4) && trk2.seq == 1 && smp2.on && marbles.rise[2])
+        if (Seq(4) && trk2.seq == 1 && smp2.on && marbles.rise[2])
             smp2.Trigger((int)(unitX(2) * smp2.NumSlices()));
         for (const BassInst &B : kBassInst)
-            if (Live(B.id) && B.t->on && B.t->seq == 1 && marbles.rise[0])
+            if (Seq(B.id) && B.t->on && B.t->seq == 1 && marbles.rise[0])
                 B.b->Note(33 + 12 * B.b->octave + (int)std::lround(marbles.x[0] * 12.f), 0.9f, B.b->gate * sp16);
-        if (Live(7) && modal.on && modal.seq == 1 && marbles.rise[1])     // the modal voice on t2 / X2
+        if (Seq(7) && modal.on && modal.seq == 1 && marbles.rise[1])     // the modal voice on t2 / X2
             modal.Note(57 + 12 * modal.octave + (int)std::lround(marbles.x[1] * 12.f), 0.8f, modal.gate * sp16);
         for (const DrumInst &D : kDrumInst)
-            if (Live(D.id) && D.t->on && D.t->seq == 1)
+            if (Seq(D.id) && D.t->on && D.t->seq == 1)
             {
                 Drums &dr = *D.d;
                 if (marbles.rise[0] && dr.v[Drums::kKick].on) dr.Trigger(Drums::kKick, 0.9f);
@@ -295,6 +383,14 @@ API void fl_render()
                     if (dr.v[h].on) dr.Trigger(h, 0.6f);
                 }
             }
+    }
+    // the step sequencers' trigs due in this block
+    beadsStepSeed = false;
+    for (int s = 1; s <= kNumSlots; ++s)
+    {
+        if (!seqs[s].on || !slots[s].inst) continue;
+        int rt; float vel;
+        for (int i; (i = seqs[s].Due(kBlock, &rt, &vel)) >= 0;) StepFire(s, i, rt, vel);
     }
     // Tides, every block: the wave lane's notes are its gate (for AD / AR)
     mods::TidesStep(tides, sampleRate / kBlock, wave.notesHeld > 0);
@@ -378,6 +474,7 @@ API void fl_render()
         b.pitch = std::fmax(-24.f, std::fmin(24.f, b.pitch + sum[11])); b.density = cl(b.density + sum[12]);
         // seeds: 1 osc440's notes, 2 every 16th, 3 its own lane's hits
         bool seed = beads.seed == 1 ? wave.noteOns != lastNoteOns : beads.seed == 2 ? tick : beads.seed == 3 ? beadsLane : false;
+        seed = seed || beadsStepSeed;           // its step sequencer's trigs
         const int s = instSlot[8];
         if (bdt.src == kBeadsMix)
         {
@@ -640,7 +737,6 @@ API uint8_t *fl_smp_overview(int cols) { if (cols > 256) cols = 256; S().Overvie
 // ---- the drum track (3) and the mono bass (6)
 // drum voice 0 kick, 1 snare, 2 closed hat, 3 open hat; keys: 0 model, 1 note, 2 tone, 3 decay, 4 extra, 5 level,
 // 6 on, 7 steps, 8 hits, 9 rotate
-static int drumSel = 0;                // the drum machine fl_drum_* address (0 A, instance 3; 1 B, instance 9)
 static Drums &DR() { return drumSel ? drums2 : drums; }
 API void fl_drum_sel(int i) { drumSel = i ? 1 : 0; }
 API void fl_drum_set(int voice, int key, float v)
@@ -849,4 +945,98 @@ API float fl_send_get(int k, int key)
     const float a[5] = {f.dlyTime, f.dlyFeedback, f.dlyTone, f.dlyReturn, f.dlyPing ? 1.f : 0.f};
     return key >= 0 && key < 5 ? a[key] : 0.f;
 }
+
+// ---- the step sequencers: per slot (1..8). fl_seq_set (s, key, v): 0 on (turned on empty, it takes the machine's
+// lane: its hits become trigs), 1 length (1..64), 2 speed (0 x2, 1 x1, 2 x1/2, 3 x1/4); s 0, key 9: FILL.
+// fl_step_set (s, step, key, v): 0 on, 1 note, 2 velocity, 3 length, 4 micro-timing, 5 condition, 6 retrigs,
+// 7 their rate, 10-13 the locks' parameters (codes as LockGet's, -1 none), 20-23 their values (stepseq.h).
+static void SeqFromLane(int s)
+{
+    StepSeq &q = seqs[s];
+    const int inst = slots[s].inst;
+    q.len = 16;
+    for (int i = 0; i < 16; ++i)
+    {
+        StepTrig &t = q.s[i];
+        t = StepTrig();
+        switch (kInstKind[inst])
+        {
+        case kMOsc: t.on = (inst == 5 ? wave2 : wave).Hit(i); break;
+        case kMSmp: t.on = (inst == 4 ? smp2 : smp).Hit(i); t.note = -1; break;
+        case kMDrums:
+        {
+            const Drums &D = *kDrumInst[inst == 9].d;
+            int m = 0;
+            for (int v = 0; v < Drums::kVoices; ++v) if (D.v[v].on && D.Hit(v, i)) m |= 1 << v;
+            t.on = m != 0; t.note = (int8_t)m;
+            break;
+        }
+        case kMBass: t.on = kBassInst[inst == 10].b->Hit(i); break;
+        case kMModal: t.on = modal.Hit(i); break;
+        case kMBeads: t.on = BeadsHit(i); break;
+        }
+        if (t.on) t.vel = i % 4 == 0 ? 0.95f : 0.75f;
+    }
+}
+API void fl_seq_set(int s, int key, float v)
+{
+    if (s == 0 && key == 9) { StepSeq::fill = v > 0.5f; return; }
+    if (s < 1 || s > kNumSlots) return;
+    StepSeq &q = seqs[s];
+    switch (key)
+    {
+    case 0:
+        if ((v > 0.5f) == q.on) return;
+        if (v > 0.5f && q.Empty()) SeqFromLane(s);
+        q.on = v > 0.5f;
+        if (!q.on) LocksRestore(s);
+        break;
+    case 1: q.len = v < 1.f ? 1 : v > 64.f ? 64 : (int)v; break;
+    case 2: q.speed = v < 0.f ? 0 : v > 3.f ? 3 : (int)v; break;
+    }
+}
+API float fl_seq_get(int s, int key)
+{
+    if (s == 0 && key == 9) return StepSeq::fill ? 1.f : 0.f;
+    if (s < 1 || s > kNumSlots) return 0.f;
+    const StepSeq &q = seqs[s];
+    return key == 0 ? (q.on ? 1.f : 0.f) : key == 1 ? (float)q.len : key == 2 ? (float)q.speed : 0.f;
+}
+API int fl_seq_pos(int s) { return s >= 1 && s <= kNumSlots && seqs[s].on ? seqs[s].Pos() : -1; }
+API void fl_seq_lane(int s) { if (s >= 1 && s <= kNumSlots && slots[s].inst) SeqFromLane(s); }
+API void fl_seq_clear(int s) { if (s >= 1 && s <= kNumSlots) for (StepTrig &t : seqs[s].s) t = StepTrig(); }
+API void fl_step_set(int s, int i, int key, float v)
+{
+    if (s < 1 || s > kNumSlots || i < 0 || i >= StepSeq::kSteps) return;
+    StepTrig &t = seqs[s].s[i];
+    auto cl = [](float x, float lo, float hi) { return x < lo ? lo : x > hi ? hi : x; };
+    switch (key)
+    {
+    case 0: t.on = v > 0.5f; break;
+    case 1: t.note = (int8_t)cl(v, -48.f, 48.f); break;
+    case 2: t.vel = cl(v, 0.f, 1.f); break;
+    case 3: t.len = cl(v, 0.0625f, 16.f); break;
+    case 4: t.micro = cl(v, -0.45f, 0.45f); break;
+    case 5: t.cond = (uint8_t)cl(v, 0.f, StepSeq::kConds - 1); break;
+    case 6: t.retrig = (uint8_t)cl(v, 0.f, 7.f); break;
+    case 7: t.rate = (uint8_t)cl(v, 0.f, 3.f); break;
+    case 10: case 11: case 12: case 13: t.lock[key - 10] = (int16_t)(v < 0.f ? -1 : v); break;
+    case 20: case 21: case 22: case 23: t.lockV[key - 20] = v; break;
+    }
+}
+API float fl_step_get(int s, int i, int key)
+{
+    if (s < 1 || s > kNumSlots || i < 0 || i >= StepSeq::kSteps) return 0.f;
+    const StepTrig &t = seqs[s].s[i];
+    switch (key)
+    {
+    case 0: return t.on ? 1.f : 0.f; case 1: return t.note; case 2: return t.vel; case 3: return t.len;
+    case 4: return t.micro; case 5: return t.cond; case 6: return t.retrig; case 7: return t.rate;
+    case 10: case 11: case 12: case 13: return t.lock[key - 10];
+    case 20: case 21: case 22: case 23: return t.lockV[key - 20];
+    }
+    return 0.f;
+}
+// the value a lock code has now on slot s's machine (for the page's lock editor)
+API float fl_lock_get(int s, int code) { return s >= 1 && s <= kNumSlots && slots[s].inst ? LockGet(slots[s].inst, code) : 0.f; }
 

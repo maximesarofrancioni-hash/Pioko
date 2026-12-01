@@ -128,13 +128,19 @@ void WaveLane::Tick(int step, int bar, double samplesPer16th)
 {
     if (!I.engine || mute || mode >= kShift || !Hit(step))
         return;
+    Play(bar, (step % 4 == 0) ? 0.95f : 0.75f, gate * samplesPer16th, 0);
+}
+
+void WaveLane::Play(int bar, float vel, double len, int transpose)
+{
+    if (!I.engine || mute)
+        return;
     lastChord = bar & 3;
     const Chord &ch = chords::Get(g_progression, lastChord);
     const int *c = ch.n;
-    const int oct = 12 * octave;
-    const float vel = (step % 4 == 0) ? 0.95f : 0.75f;
+    const int oct = 12 * octave + transpose;
     const int first = m_nHeld;
-    switch (mode)
+    switch (mode < kShift ? mode : kChord)
     {
     case kChord:
         for (int i = 0; i < ch.count; ++i)
@@ -151,7 +157,6 @@ void WaveLane::Tick(int step, int bar, double samplesPer16th)
         NoteOn(ch.bass - 12 + oct, vel);
         break;
     }
-    const double len = gate * samplesPer16th;
     for (int i = 0; i < m_nHeld; ++i)
         if (i >= first || m_held[i].left <= 0.0)
             m_held[i].left = len;

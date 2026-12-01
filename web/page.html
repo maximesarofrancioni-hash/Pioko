@@ -97,6 +97,19 @@ canvas#scr{display:block;margin:0 auto;width:100%;aspect-ratio:150/112;image-ren
 .seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
 .seg button{border:0;border-radius:0}.seg button.on{background:var(--ink);color:var(--plate)}
 .seg button:disabled{opacity:.35;cursor:default}
+.stgrid{display:grid;grid-template-columns:repeat(16,minmax(0,1fr));gap:4px;margin-top:10px}
+.stgrid button{height:38px;padding:0;position:relative;border-radius:6px;font-size:11px}
+.stgrid button:nth-child(4n+1){border-left-width:3px}
+.stgrid button.on{background:var(--ink);color:var(--plate)}
+.stgrid button.sel{outline:2px solid var(--led);outline-offset:2px}
+.stgrid button.cur{box-shadow:inset 0 -4px 0 #c48bff}
+.stgrid button.lk::after{content:'';position:absolute;top:4px;right:4px;width:6px;height:6px;border-radius:50%;background:var(--led)}
+.stgrid button.cd::before{content:'';position:absolute;bottom:7px;left:25%;right:25%;height:2px;background:#c48bff}
+.stgrid button.past{opacity:.3}
+.stlock{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px 18px;margin-top:6px}
+.stlock>div{display:flex;flex-direction:column;align-items:center;gap:4px}
+.stlock select{max-width:100%}
+@media(max-width:600px){.stgrid{gap:2px}.stgrid button{height:30px}.stlock{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .grm{flex:1 1 220px;display:flex;align-items:center;gap:10px}
 .grm .bar{flex:1;height:12px;border-radius:6px;background:var(--line);overflow:hidden;display:flex;justify-content:flex-end}
 .grm .bar i{display:block;height:100%;background:var(--led);width:0%}
@@ -222,7 +235,7 @@ dialog#settings h3{margin:14px 0 4px;font:700 15px/1 "Barlow Condensed",sans-ser
   <div class="t1">
   <div class="vrow">
    <button id="wmute" aria-pressed="true">Wave lane on</button>
-   <span class="legend">Sequencer</span><span class="seg" id="seq1"><button data-v="0" class="on">Euclid</button><button data-v="1">Marbles</button><button data-v="2">Shift</button></span>
+   <span class="legend">Sequencer</span><span class="seg" id="seq1"><button data-v="0" class="on">Euclid</button><button data-v="1">Marbles</button><button data-v="2">Shift</button><button data-v="3">Steps</button></span>
    <span class="legend">Style</span><span class="seg" id="wmode"><button data-m="0" class="on">Chord</button><button data-m="1">Arp</button><button data-m="2">Bass</button></span>
    <div class="stepw"><span class="legend">Octave</span><div class="step"><button data-w="oct" data-d="-1" aria-label="Octave down">−</button><span id="woct">0</span><button data-w="oct" data-d="1" aria-label="Octave up">+</button></div></div>
    <div class="stepw"><span class="legend">Hits</span><div class="step"><button data-w="hits" data-d="-1" aria-label="Hits down">−</button><span id="whits">5</span><button data-w="hits" data-d="1" aria-label="Hits up">+</button></div></div>
@@ -234,7 +247,7 @@ dialog#settings h3{margin:14px 0 4px;font:700 15px/1 "Barlow Condensed",sans-ser
   <div class="t2" hidden>
    <div class="vrow">
     <button id="son" aria-pressed="true">Sampler on</button>
-    <span class="legend">Sequencer</span><span class="seg" id="seq2"><button data-v="0" class="on">Euclid</button><button data-v="1">Marbles</button><button data-v="2">Shift</button></span>
+    <span class="legend">Sequencer</span><span class="seg" id="seq2"><button data-v="0" class="on">Euclid</button><button data-v="1">Marbles</button><button data-v="2">Shift</button><button data-v="3">Steps</button></span>
     <span class="legend">Order</span><span class="seg" id="sorder"><button data-v="0" class="on">Step</button><button data-v="1">Random</button></span>
    </div>
    <div class="vrow">
@@ -278,6 +291,22 @@ dialog#settings h3{margin:14px 0 4px;font:700 15px/1 "Barlow Condensed",sans-ser
     <div class="vrow"><span class="legend">To</span><select id="e3dest" aria-label="Env 3 destination"></select><div class="rk" id="e3amt"></div></div></div>
   </div>
   </div>
+ </section>
+
+ <section class="sec" id="s-steps" hidden>
+  <div class="wgrid one"><div class="wsec"><h3>Steps<span class="sp"></span><button id="stlane">From lane</button><button id="stclear">Clear</button><button id="stfill" aria-pressed="false">Fill</button></h3>
+   <div class="vrow"><div class="stepw"><span class="legend">Length</span><div class="step"><button data-st="len" data-d="-1" aria-label="Length down">−</button><span id="stlen">16</span><button data-st="len" data-d="1" aria-label="Length up">+</button></div></div>
+    <span class="legend">Speed</span><span class="seg" id="stspeed"><button data-v="0">×2</button><button data-v="1" class="on">×1</button><button data-v="2">×½</button><button data-v="3">×¼</button></span>
+    <span class="legend">Page</span><span class="seg" id="stpage"><button data-v="0" class="on">1–16</button><button data-v="1">17–32</button><button data-v="2">33–48</button><button data-v="3">49–64</button></span></div>
+   <div class="stgrid" id="stgrid" aria-label="Steps"></div></div>
+   <div class="wsec"><h3 id="sth">Step 1<span class="sp"></span><button id="ston" aria-pressed="false">Trig</button></h3>
+    <div class="vrow" id="stvoices"></div>
+    <div class="vrow"><span class="legend">Condition</span><select id="stcond" aria-label="Trig condition"></select>
+     <div class="stepw"><span class="legend">Retrigs</span><div class="step"><button data-st="rt" data-d="-1" aria-label="Retrigs down">−</button><span id="strt">0</span><button data-st="rt" data-d="1" aria-label="Retrigs up">+</button></div></div>
+     <span class="legend">Rate</span><span class="seg" id="strate"><button data-v="0">1/16</button><button data-v="1" class="on">1/32</button><button data-v="2">1/48</button><button data-v="3">1/64</button></span></div>
+    <div class="knobs" id="stk"></div></div>
+   <div class="wsec"><h3>Parameter locks</h3><div class="stlock" id="stlocks"></div></div></div>
+  <p class="note">The track's own steps, as on an Elektron: a trig on each lit step, with its note (a transposition; the sampler's slice; the drums' voices), velocity, length, micro-timing, condition and retrigs, and up to four parameter locks - the machine's controls, its inserts' and sends', set on that trig and back at the next. Click a step to put a trig there or take it away and to edit it; Fill plays the FILL conditions.</p>
  </section>
 
  <section class="sec" id="s-shift" hidden>
@@ -408,13 +437,21 @@ class FL extends AudioWorkletProcessor{
    e.fl_wave_sel(0)}
   else if(d.t==='slot'){e.fl_slot_set(d.s,d.k,d.v);if(d.k===0)this.port.postMessage({t:'slots',S:this.slots(),s:d.s,want:d.v})}
   else if(d.t==='sendfx')e.fl_send_set(d.k,d.key,d.v);
+  else if(d.t==='seq'){e.fl_seq_set(d.s,d.k,d.v);if(d.k===0||d.k===1)this.port.postMessage({t:'steps',s:d.s,D:this.steps(d.s)})}
+  else if(d.t==='seqlane'){e.fl_seq_lane(d.s);this.port.postMessage({t:'steps',s:d.s,D:this.steps(d.s)})}
+  else if(d.t==='seqclear'){e.fl_seq_clear(d.s);this.port.postMessage({t:'steps',s:d.s,D:this.steps(d.s)})}
+  else if(d.t==='step')e.fl_step_set(d.s,d.i,d.k,d.v);
+  else if(d.t==='lockget')this.port.postMessage({t:'lockval',s:d.s,i:d.i,j:d.j,code:d.code,v:e.fl_lock_get(d.s,d.code)});
   else if(d.t==='scene'){if(d.i>=0){e.fl_scene_load(d.i);this.sov();this.s2ov=1}this.port.postMessage({t:'snap',S:this.snap(),scene:d.i})}
  }
  // every value the page shows, read back from the engine (after a scene); the engine's Vinyl Sim goes off: the page
  // runs its own, set from these values
+ // a slot's step sequencer: on, length, speed, then per step its 16 values (fl_step_get's keys)
+ steps(s){const e=this.e,K=[0,1,2,3,4,5,6,7,10,11,12,13,20,21,22,23];
+  return {on:e.fl_seq_get(s,0),len:e.fl_seq_get(s,1),speed:e.fl_seq_get(s,2),s:Array.from({length:64},(_,i)=>K.map(k=>e.fl_step_get(s,i,k)))}}
  slots(){const e=this.e;return Array.from({length:8},(_,s)=>[0,1,2,3,4,5,10,11,12,13,20,21,22,23].map(k=>e.fl_slot_get(s+1,k)))}
  snap(){const e=this.e,R=(n,f)=>Array.from({length:n},(_,i)=>f(i)),S={};
-  S.slots=this.slots();S.send=[R(3,k=>e.fl_send_get(0,k)),R(5,k=>e.fl_send_get(1,k))];
+  S.slots=this.slots();S.steps=[1,2,3,4,5,6,7,8].map(s=>this.steps(s));S.fill=e.fl_seq_get(0,9);S.send=[R(3,k=>e.fl_send_get(0,k)),R(5,k=>e.fl_send_get(1,k))];
   S.bpm=e.fl_get(4);S.swing=e.fl_get(7);
   e.fl_wave_sel(0);S.w=R(600,i=>e.fl_wave_get(i));S.wc=R(9,k=>e.fl_wave_cfg_get(k));S.wp=e.fl_lane_preset(0);
   e.fl_wave_sel(1);S.w2=R(600,i=>e.fl_wave_get(i));S.wc2=R(9,k=>e.fl_wave_cfg_get(k));S.wp2=e.fl_lane_preset(1);e.fl_wave_sel(0);
@@ -445,7 +482,7 @@ class FL extends AudioWorkletProcessor{
   if(this.n%8===4){const e=this.e;
    e.fl_smp_sel(1);const si=Array.from(new Float32Array(e.memory.buffer,e.fl_smp_info(),28));
    let ov=null;if(this.s2ov||si[9]){this.s2ov=0;ov=Array.from(new Uint8Array(e.memory.buffer,e.fl_smp_overview(146),146))}e.fl_smp_sel(0);
-   this.port.postMessage({t:'tinfo',a:Array.from(new Float32Array(e.memory.buffer,e.fl_trk_info(),25)),s2:si,ov})}
+   this.port.postMessage({t:'tinfo',a:Array.from(new Float32Array(e.memory.buffer,e.fl_trk_info(),25)),s2:si,ov,pos:[1,2,3,4,5,6,7,8].map(s=>e.fl_seq_pos(s))})}
   if(++this.n%8===0){
    this.port.postMessage({t:'mods',a:Array.from(new Float32Array(this.e.memory.buffer,this.e.fl_mod_info(),30))});
    {const si=Array.from(new Float32Array(this.e.memory.buffer,this.e.fl_smp_info(),28));this.port.postMessage({t:'smp',a:si});if(si[9])this.sov()}
@@ -567,9 +604,9 @@ let sc=null,scrN=7,themeN=0,spec=null;
 const gunzip=async b64=>{const bin=atob(b64),gz=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)gz[i]=bin.charCodeAt(i);
  return new Response(new Blob([gz]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()};
 function splitName(n){const m=n.match(/^(.*?)\s+(?:-\s+|\()(.*?)\)?$/);return (m?[m[1],m[2]]:[n,'']).map(x=>x.toUpperCase())}
-function setScreen(i){scrN=i;sc&&sc.set(SS.screen,i);sc&&sc.set(SS.trk,trkOf(i));scrMods();if(i===15)scrSAmp();if(i===7)scrFilter();if(i===13&&typeof scrSampler==='function')scrSampler();if(i===12&&typeof scrMatrix==='function')scrMatrix();if(i===7)scrWave();if(typeof txScreens==='function')txScreens()}
+function setScreen(i){scrN=i;sc&&sc.set(SS.screen,i);sc&&sc.set(SS.trk,trkOf(i));scrMods();if(i===15)scrSAmp();if(i===7)scrFilter();if(i===13&&typeof scrSampler==='function')scrSampler();if(i===12&&typeof scrMatrix==='function')scrMatrix();if(i===7)scrWave();if(i===20&&typeof stScreen==='function')stScreen();if(typeof txScreens==='function')txScreens()}
 // the track a screen shows, in its status strip (0: none)
-const trkOf=i=>[4,5,7,8,11,13,15,16,17,18,19].includes(i)?curSlot:0;
+const trkOf=i=>[4,5,7,8,11,13,15,16,17,18,19,20].includes(i)?curSlot:0;
 
 $('setb').addEventListener('click',()=>{syncSettings();$('settings').showModal()});
 $('s-done').addEventListener('click',()=>$('settings').close());
@@ -649,7 +686,7 @@ const SECSCR={sampler:13,matrix:12,model:7,shift:9,marbles:10,osc:4,tides:6,fx:1
 // MODAL (18, also track 7's FILTER and ENV);
 // their generator pages (OSC, SAMPLER) the same screen; ENV the AMP screen (15), FILTER for the second osc440
 const TSCR={3:16,4:13,5:8,6:17,7:18,8:11,9:16,10:17};
-const scrFor=k=>{if(k==='seq'&&typeof trackSeq==='function'){const q=trackSeq();if(q===1)return 10;if(q===2)return 9}
+const scrFor=k=>{if(k==='seq'&&typeof trackSeq==='function'){const q=trackSeq();if(q===1)return 10;if(q===2)return 9;if(q===3)return 20}
  if(k==='gen')return TXT(track)?TSCR[track]:OSCT(track)?4:13;
  if(track===7&&(k==='model'||k==='env'))return 18;if(track===8&&(k==='model'||k==='env'))return 11;if(TXT(track)){if(k==='seq')return TSCR[track];if(k==='env')return track===5?7:15}
  return k==='seq'?(OSCT(track)?8:13):k==='env'?(OSCT(track)?5:15):SECSCR[k]};
@@ -666,21 +703,22 @@ function setTrack(t){if(OSCT(t)&&typeof useLane==='function')useLane(t===5?1:0);
  document.querySelectorAll('.tx').forEach(e=>e.hidden=!TXT(t));
  if(typeof txRender==='function')txRender();
  if(curSec==='seq'||curSec==='gen'){const show=secsOf(curSec);document.querySelectorAll('section.sec').forEach(x=>x.hidden=!show.includes(x.id))}
- if(typeof keyLabels==='function')keyLabels();
+ if(typeof keyLabels==='function')keyLabels();if(typeof stSegs==='function')stSegs();
  if(typeof buildPanel==='function')buildPanel(curSec);if(sc){scrFilter();scrSAmp();txScreens();if(scrN!==scrFor(curSec))setScreen(scrFor(curSec))}}
 $('track').addEventListener('click',e=>{const b=e.target.closest('button');if(b)selSlot(+b.dataset.v)});
 let curSec='model';
 // one SEQ page and one GEN page for whatever the track uses. The track's sequencer: 0 its Euclidean lane, 1 Marbles,
 // 2 the shift register (Beads' seeds count as its lane)
-function trackSeq(){return OSCT(track)?(wl.mode===4?1:wl.mode===3?2:0):track===2?ss.seq:track===8?0:(TX[track]?TX[track].seq|0:0)}
+function trackSeq(){if(typeof STEPS!=='undefined'&&STEPS[curSlot]&&STEPS[curSlot].on)return 3;return OSCT(track)?(wl.mode===4?1:wl.mode===3?2:0):track===2?ss.seq:track===8?0:(TX[track]?TX[track].seq|0:0)}
 // the sections a key shows: GEN the track's machine; SEQ the scenes, chords and the track's lane, with the module that
 // plays it (Marbles, the shift register) under it
 function secsOf(k){if(k==='gen')return [track===2?'s-sampler':'s-osc'];
- if(k==='seq'){const q=trackSeq();return ['s-seq',...(q===1?['s-marbles']:q===2?['s-shift']:[])]}return ['s-'+k]}
+ if(k==='seq'){const q=trackSeq();return ['s-seq',...(q===1?['s-marbles']:q===2?['s-shift']:q===3?['s-steps']:[])]}return ['s-'+k]}
 function keyLabels(){}   // the keys keep their names, SEQ and GEN
 function showSec(k,noScreen){curSec=k;if(typeof buildPanel==='function')buildPanel(k);
  document.querySelectorAll('#keys .key').forEach(b=>{const on=b.dataset.k===k;b.classList.toggle('on',on);b.setAttribute('aria-pressed',on)});
  const show=secsOf(k);document.querySelectorAll('section.sec').forEach(x=>x.hidden=!show.includes(x.id));keyLabels();
+ if(show.includes('s-steps')&&typeof stRender==='function')stRender();
  if(!noScreen&&scrN!==scrFor(k))setScreen(scrFor(k))}
 // after the track or its sequencer changes: the SEQ / GEN page follows
 function seqChanged(){keyLabels();if(curSec==='seq'||curSec==='gen')showSec(curSec)}
@@ -755,9 +793,9 @@ $('wpre').addEventListener('change',()=>loadPreset(+$('wpre').value,true));
 $('wprev').addEventListener('click',()=>loadPreset(wPre-1,true));$('wnext').addEventListener('click',()=>loadPreset(wPre+1,true));
 // play controls
 function setWMode(m){const was=trackSeq();wl.mode=m;if(m<3)wl.style=m;if(trackSeq()!==was)setTimeout(seqChanged);
- $('wmode').querySelectorAll('button').forEach(x=>x.classList.toggle('on',+x.dataset.m===wl.style));segOn('seq1',m===4?1:m===3?2:0);
+ $('wmode').querySelectorAll('button').forEach(x=>x.classList.toggle('on',+x.dataset.m===wl.style));segOn('seq1',trackSeq());
  send({t:'wcfg',k:0,v:m});scrWave()}
-$('seq1').addEventListener('click',e=>{const b=e.target.closest('button');if(b)setWMode([wl.style,4,3][+b.dataset.v])});
+$('seq1').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const v=+b.dataset.v;stSet(v===3);setWMode([wl.style,4,3,wl.style][v]);stSegs();setTimeout(seqChanged)});
 $('wmode').addEventListener('click',e=>{const b=e.target.closest('button');if(b)setWMode(+b.dataset.m)});
 $('wprog').innerHTML=PROGS.map((n,i)=>`<option value="${i}">${n}: ${CHORDS[i].join(' ')}</option>`).join('');
 function setProg(v){wl.prog=v;$('wprog').value=v;send({t:'wcfg',k:5,v});scrWave();if(typeof txScreens==='function')txScreens()}
@@ -769,7 +807,7 @@ const WS=[null,null];
 function laneSave(){return {wv:wv.slice(),wl:{...wl},wPre,wOsc,voc:WK.voc.map(x=>x.v),e3:{...e3}}}
 function laneLoad(L){wv.set(L.wv);Object.assign(wl,L.wl);wPre=L.wPre;wOsc=L.wOsc;WK.voc.forEach((x,i)=>x.v=L.voc[i]);Object.assign(e3,L.e3);
  $('wpre').value=wPre;send({t:'wwatch',o:wOsc});oscHeader();wKnobsFromState();WK.voc.forEach(x=>x.draw&&x.draw());
- $('wmode').querySelectorAll('button').forEach(x=>x.classList.toggle('on',+x.dataset.m===wl.style));segOn('seq1',wl.mode===4?1:wl.mode===3?2:0);
+ $('wmode').querySelectorAll('button').forEach(x=>x.classList.toggle('on',+x.dataset.m===wl.style));segOn('seq1',trackSeq());
  $('wprog').value=wl.prog;$('wmute').textContent='Wave lane '+(wl.on?'on':'off');$('wmute').setAttribute('aria-pressed',wl.on);
  $('e3dest').value=e3.d;wPat();scrWave();if(typeof reqPts==='function')reqPts()}
 function useLane(n){if(n===wLane)return;WS[wLane]=laneSave();wLane=n;send({t:'wlane',l:n});
@@ -1004,7 +1042,7 @@ const SK=[{k:'s0',key:0,l:'Start',min:0,max:1,st:.001,v:0,f:pct},{k:'s1',key:1,l
 const ssend=(k,v)=>send({t:'sset',k,v});
 const SKV=key=>SK.find(k=>k.key===key).v;
 SK.forEach(k=>{k.d=k.v;encoder($([3,4,5].includes(k.key)?'sk-amp':'sk'),k,k=>{ssend(k.key,k.v);scrSampler();scrSAmp()})});   // level, attack, decay: its AMP
-$('seq2').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;ss.seq=+b.dataset.v;segOn('seq2',ss.seq);ssend(20,ss.seq);seqChanged()});
+$('seq2').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const v=+b.dataset.v;stSet(v===3);ss.seq=v===3?0:v;segOn('seq2',v);ssend(20,ss.seq);seqChanged()});
 // the sampler track's VCF (engine keys 21-30), as the osc track's: two models in series or parallel, plus a filter envelope
 const ssv={m:[17,5],cut:[135,135],res:[0,0],par:0,drive:1,env:0,envMs:200};
 const SV=[
@@ -1125,6 +1163,96 @@ $('bsrc').addEventListener('change',()=>setBeadsSrc(+$('bsrc').value));
 // track 7's fields and their fl_trk_set keys (Elements)
 const EK={model:40,contour:41,bow:42,bowT:43,blow:44,flow:45,blowT:46,strike:47,mallet:48,strikeT:49,geo:50,bright:51,damp:52,pos:53,space:54,gate:55,oct:56,pat:57,steps:58,hits:59,rot:60};
 let txInfo=null;
+// ---- the step sequencers, one per slot: their state as the engine has it (fl_seq_*, fl_step_*)
+function stFrom(D){const s=Array.from({length:64},(_,i)=>{const a=D?D.s[i]:[0,0,.8,1,0,0,0,1,-1,-1,-1,-1,0,0,0,0];
+  return {on:a[0]>.5?1:0,note:a[1],vel:a[2],len:a[3],micro:a[4],cond:a[5],rt:a[6],rate:a[7],lock:a.slice(8,12),lv:a.slice(12,16)}});
+ return {on:D?(D.on>.5?1:0):0,len:D?D.len:16,speed:D?D.speed:1,s}}
+var STEPS=[null,...Array.from({length:8},()=>stFrom(null))];
+let stSel=0,stPage=0,stPos=[-1,-1,-1,-1,-1,-1,-1,-1],stFillOn=false;
+const ST=()=>STEPS[curSlot];
+// Steps as the track's sequencer: on (the engine sends the grid back, from the lane when it was empty) or off
+function stSet(on){const Q=ST();if(!!Q.on===!!on)return;Q.on=on?1:0;send({t:'seq',s:curSlot,k:0,v:Q.on})}
+function stSegs(){const q=trackSeq();if(OSCT(track))segOn('seq1',q);if(track===2)segOn('seq2',q)}
+const stSend=(i,k,v)=>send({t:'step',s:curSlot,i,k,v});
+const CONDS=['Always','12 %','25 %','50 %','75 %','1:2','2:2','1:3','2:3','3:3','1:4','2:4','3:4','4:4','1:8','Fill','Not fill','Pre','Not pre','First'];
+const CONDS_S=['','12%','25%','50%','75%','1:2','2:2','1:3','2:3','3:3','1:4','2:4','3:4','4:4','1:8','FIL','!FL','PRE','!PR','1ST'];
+// what a step can lock, per machine (engine.cpp's lock codes: label, range, step)
+const LK_COMMON=[[2,'Level',0,1.5],[3,'Pan',-1,1],[4,'Send A',0,1],[5,'Send B',0,1],[11,'Insert 1 a',0,1],[12,'Insert 1 b',0,1],[13,'Insert 1 c',0,1],[21,'Insert 2 a',0,1],[22,'Insert 2 b',0,1],[23,'Insert 2 c',0,1]];
+const LK_VCF=[[2012,'Cutoff 1',20,135,1],[2014,'Resonance 1',0,1],[2013,'Cutoff 2',20,135,1],[2015,'Resonance 2',0,1],[2018,'Filter env',-48,72,1],[2017,'Drive',1,4]];
+const LK={1:[[1002,'Filter 1 cutoff',20,135,1],[1003,'Filter 1 res',0,1],[1007,'Filter 2 cutoff',20,135,1],[1008,'Filter 2 res',0,1],[1006,'Filter 1 env',-48,72,1],[1011,'Filter 2 env',-48,72,1],[1009,'Drive',1,4],[1105,'Osc 1 wave',0,63],[1121,'Osc 2 wave',0,63],[1137,'Osc 3 wave',0,63]],
+ 2:[[3002,'Pitch',-24,24,1],[3000,'Start',0,1],[3001,'End',0,1],[3004,'Attack',.5,500,1],[3005,'Decay',0,3000,10],...LK_VCF],
+ 3:[[4001,'Kick tune',20,90,1],[4002,'Kick tone',0,1],[4003,'Kick decay',0,1],[4021,'Snare tune',20,90,1],[4022,'Snare tone',0,1],[4023,'Snare decay',0,1],[4043,'Hat decay',0,1],[4063,'Open hat decay',0,1],...LK_VCF],
+ 4:[[2020,'Saw / square',0,1],[2021,'Sub',0,1],[2022,'Glide',0,500,5],[2024,'Decay',10,3000,10],[2025,'Sustain',0,1],...LK_VCF],
+ 5:[[2050,'Geometry',0,1],[2051,'Brightness',0,1],[2052,'Damping',0,1],[2053,'Position',0,1],[2054,'Space',0,1],[2047,'Strike',0,1],[2048,'Mallet',0,1],[2042,'Bow',0,1],[2044,'Blow',0,1],[2041,'Contour',0,1]],
+ 6:[[5001,'Time',0,1],[5002,'Size',0,1],[5004,'Pitch',-24,24,1],[5005,'Density',0,1],[5006,'Feedback',0,1],[5007,'Dry / wet',0,1],[5008,'Reverb',0,1]]};
+const lkList=()=>[...(LK[SLOT[curSlot].kind]||[]),...LK_COMMON];
+const lkOf=c=>lkList().find(x=>x[0]===c);
+const lkFmt=L=>v=>L[4]>=1?''+Math.round(v):L[2]<0||L[3]>1.5?v.toFixed(2):pct(v);
+function stKnob(id,l,min,max,st,get,set,f,o){return Object.assign({k:id,l,min,max,st,get,set:v=>{set(v);stGrid()},f,v:get()},o||{})}
+let STK={};
+// the grid: the page's 16 steps
+function stGrid(){const Q=ST(),o=stPage*16;
+ $('stgrid').innerHTML=Array.from({length:16},(_,k)=>{const i=o+k,t=Q.s[i];
+  const c=[t.on?'on':'',i===stSel?'sel':'',t.lock.some(x=>x>=0)?'lk':'',t.cond?'cd':'',i>=Q.len?'past':'',i===stPos[curSlot-1]?'cur':''].filter(Boolean).join(' ');
+  return `<button data-i="${i}" class="${c}" aria-pressed="${!!t.on}" aria-label="Step ${i+1}">${i+1}</button>`}).join('');
+ stScreen()}
+// the selected step's editor, its locks, the encoders
+function stRender(){const Q=ST(),t=Q.s[stSel],kind=SLOT[curSlot].kind;
+ $('stlen').textContent=Q.len;segOn('stspeed',Q.speed);
+ $('stpage').querySelectorAll('button').forEach(b=>{b.disabled=+b.dataset.v*16>=Q.len;b.classList.toggle('on',+b.dataset.v===stPage)});
+ $('sth').firstChild.textContent='Step '+(stSel+1)+' ';
+ $('ston').textContent=t.on?'Trig on':'Trig off';$('ston').setAttribute('aria-pressed',!!t.on);
+ $('stcond').value=t.cond;$('strt').textContent=t.rt;segOn('strate',t.rate);
+ $('stvoices').innerHTML=kind===3?`<span class="legend">Voices</span><span class="seg" id="stvm">${['Kick','Snare','Hat','Open hat'].map((n,v)=>`<button data-v="${v}"${t.note>>v&1?' class="on"':''}>${n}</button>`).join('')}</span>`:'';
+ if(kind===3)$('stvm').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;t.note^=1<<+b.dataset.v;stSend(stSel,1,t.note);stRender()});
+ const K={};
+ if(kind===1||kind===4||kind===5)K.note=stKnob('stn','Transpose',-24,24,1,()=>t.note,v=>{t.note=v;stSend(stSel,1,v)},v=>sgn(v,' st'),{bi:1});
+ if(kind===2)K.note=stKnob('stn','Slice',-1,15,1,()=>t.note,v=>{t.note=v;stSend(stSel,1,v)},v=>v<0?'Lane':''+(v+1));
+ K.vel=stKnob('stv','Velocity',0,1,.01,()=>t.vel,v=>{t.vel=v;stSend(stSel,2,v)},pct);
+ K.len=stKnob('stl','Length',.0625,16,0,()=>t.len,v=>{t.len=v;stSend(stSel,3,v)},v=>'×'+(v<1?v.toFixed(2):v.toFixed(1)),{exp:1});
+ K.micro=stKnob('stm','Micro',-.45,.45,.01,()=>t.micro,v=>{t.micro=v;stSend(stSel,4,v)},v=>sgn(Math.round(v*100),'%'),{bi:1});
+ STK=K;const h=$('stk');h.innerHTML='';[K.note,K.vel,K.len,K.micro].filter(Boolean).forEach(k=>encoder(h,k,k=>k.set(k.v)));
+ const L=lkList();
+ $('stlocks').innerHTML=[0,1,2,3].map(j=>`<div><select id="stls${j}" aria-label="Lock ${j+1}"><option value="-1">Lock ${j+1}: none</option>${L.map(x=>`<option value="${x[0]}"${x[0]===t.lock[j]?' selected':''}>${x[1]}</option>`).join('')}</select><div id="stlk${j}"></div></div>`).join('');
+ [0,1,2,3].forEach(j=>{$('stls'+j).addEventListener('change',()=>{const c=+$('stls'+j).value;t.lock[j]=c;stSend(stSel,10+j,c);
+   if(c>=0)send({t:'lockget',s:curSlot,i:stSel,j,code:c});stRender()});
+  const c=t.lock[j],X=c>=0?lkOf(c):null;if(!X)return;
+  encoder($('stlk'+j),stKnob('stlv'+j,X[1],X[2],X[3],X[4]||.01,()=>t.lv[j],v=>{t.lv[j]=v;stSend(stSel,20+j,v)},lkFmt(X),{bi:X[2]<0}),k=>k.set(k.v))});
+ stGrid();if(curSec==='seq'&&typeof buildPanel==='function')buildPanel('seq')}
+// a new lock starts at the value its parameter has now
+function stLockVal(d){if(d.s!==curSlot)return;const t=STEPS[d.s].s[d.i];t.lv[d.j]=d.v;stSend(d.i,20+d.j,d.v);if(d.i===stSel)stRender()}
+function stFill(on){stFillOn=on;$('stfill').setAttribute('aria-pressed',on);$('stfill').classList.toggle('on',on)}
+// the step playing: lit on the grid and the display
+function stLive(pos){if(!pos)return;const was=stPos[curSlot-1];stPos=pos;const p=pos[curSlot-1];
+ if(p!==was&&ST().on&&!$('s-steps').hidden)$('stgrid').querySelectorAll('button').forEach(b=>b.classList.toggle('cur',+b.dataset.i===p));
+ if(p!==was)stScreen()}
+function stScreen(){if(!sc||scrN!==20)return;const Q=ST(),o=stPage*16,e=sc.e,P=v=>Math.round(v*100);
+ const F=new Uint8Array(e.memory.buffer,e.scr_step_flags(),16),V=new Uint8Array(e.memory.buffer,e.scr_step_vel(),16);
+ for(let k=0;k<16;k++){const i=o+k,t=Q.s[i];F[k]=(t.on?1:0)|(t.lock.some(x=>x>=0)?2:0)|(t.cond?4:0)|(t.rt?8:0)|(i>=Q.len?16:0);V[k]=P(t.vel)}
+ const p=stPos[curSlot-1];e.scr_steps_at(stSel>=o&&stSel<o+16?stSel-o:-1,p>=o&&p<o+16?p-o:-1);
+ const t=Q.s[stSel];mscreen('STEPS',`T${curSlot} ${MACH[SLOT[curSlot].kind].toUpperCase()}  ${Q.len} STEPS ${['x2','x1','x1/2','x1/4'][Q.speed]}  STEP ${stSel+1}${t.cond?' '+CONDS_S[t.cond]:''}${t.rt?' R'+t.rt:''}`,[])}
+// the SEQ encoders with Steps: the sequencer, length, speed, the step; its transposition (or voices, slice), velocity,
+// length, micro-timing
+function stFooter(seqE){const Q=ST(),kind=SLOT[curSlot].kind,K=STK;
+ const vm=kind===3?[VP('Voices',1,15,()=>Q.s[stSel].note||1,v=>{Q.s[stSel].note=v;stSend(stSel,1,v);stRender()},v=>['K','S','H','O'].filter((_,b)=>v>>b&1).join('')),'VOC']:K.note?[K.note,kind===2?'SLC':'TRN']:null;
+ return [seqE,[VP('Length',1,64,()=>Q.len,v=>{Q.len=v;send({t:'seq',s:curSlot,k:1,v});if(stPage*16>=v)stPage=0;stRender()}),'LEN'],
+  [VP('Speed',0,3,()=>Q.speed,v=>{Q.speed=v;send({t:'seq',s:curSlot,k:2,v});stRender()},v=>['×2','×1','×½','×¼'][v]),'SPD'],
+  [VP('Step',0,Math.max(0,Q.len-1),()=>stSel,v=>{stSel=v;stPage=v>>4;stRender()},v=>''+(v+1)),'STP'],vm,[K.vel,'VEL'],[K.len,'LEN'],[K.micro,'MIC']]}
+$('stgrid').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const i=+b.dataset.i,t=ST().s[i];
+ t.on=t.on?0:1;stSend(i,0,t.on);stSel=i;stRender()});
+$('ston').addEventListener('click',()=>{const t=ST().s[stSel];t.on=t.on?0:1;stSend(stSel,0,t.on);stRender()});
+$('stcond').addEventListener('change',()=>{const t=ST().s[stSel];t.cond=+$('stcond').value;stSend(stSel,5,t.cond);stRender()});
+$('strate').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const t=ST().s[stSel];t.rate=+b.dataset.v;stSend(stSel,7,t.rate);stRender()});
+$('stspeed').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;ST().speed=+b.dataset.v;send({t:'seq',s:curSlot,k:2,v:ST().speed});stRender()});
+$('stpage').addEventListener('click',e=>{const b=e.target.closest('button');if(!b||b.disabled)return;stPage=+b.dataset.v;stRender()});
+document.querySelectorAll('[data-st]').forEach(b=>b.addEventListener('click',()=>{const Q=ST(),d=+b.dataset.d;
+ if(b.dataset.st==='len'){Q.len=Math.max(1,Math.min(64,Q.len+d));send({t:'seq',s:curSlot,k:1,v:Q.len});if(stPage*16>=Q.len)stPage=0}
+ else{const t=Q.s[stSel];t.rt=Math.max(0,Math.min(7,t.rt+d));stSend(stSel,6,t.rt)}
+ stRender()}));
+$('stlane').addEventListener('click',()=>send({t:'seqlane',s:curSlot}));
+$('stclear').addEventListener('click',()=>send({t:'seqclear',s:curSlot}));
+$('stfill').addEventListener('click',()=>{stFill(!stFillOn);send({t:'seq',s:0,k:9,v:stFillOn?1:0})});
+$('stcond').innerHTML=CONDS.map((c,i)=>`<option value="${i}">${c}</option>`).join('');
 // ---- the slots (a Tonverk's tracks): which instance each plays, its inserts, level, pan, sends (fl_slot_*)
 // instances: 1 osc A, 2 sampler A, 3 drums A, 4 sampler B, 5 osc B, 6 bass A, 7 modal, 8 Beads, 9 drums B, 10 bass B
 const KIND=[0,1,2,3,2,1,4,5,6,3,4],MACH=['—','Osc','Sampler','Drums','Bass','Modal','Beads'];
@@ -1135,7 +1263,7 @@ function slotLabels(){$('track').innerHTML=SLOT.slice(1).map((S,i)=>`<button dat
 function machRow(){const S=SLOT[curSlot];$('mach').querySelectorAll('button').forEach(b=>{const k=+b.dataset.v,n=[1,2,3,4,5,6,7,8,9,10].filter(i=>KIND[i]===k).length,
   used=SLOT.filter((x,i)=>x&&i!==curSlot&&x.kind===k).length;b.classList.toggle('on',k===S.kind);b.disabled=k!==S.kind&&used>=n;
   b.title=b.disabled?'In use: tracks '+SLOT.map((x,i)=>x&&x.kind===k?i:0).filter(Boolean).join(' and '):''})}
-function selSlot(s){curSlot=s;machRow();setTrack(SLOT[s].inst);if(typeof tfxRender==='function')tfxRender()}
+function selSlot(s){if(s!==curSlot){stSel=0;stPage=0}curSlot=s;machRow();setTrack(SLOT[s].inst);if(typeof tfxRender==='function')tfxRender()}
 function applySlots(A){A.forEach((a,i)=>{const S=SLOT[i+1];S.kind=a[0];S.inst=a[1];S.level=a[2];S.pan=a[3];S.send=[a[4],a[5]];
   S.ins[0].type=a[6];S.ins[0].p=[a[7],a[8],a[9]];S.ins[1].type=a[10];S.ins[1].p=[a[11],a[12],a[13]]});slotLabels();machRow()}
 $('mach').addEventListener('click',e=>{const b=e.target.closest('button');if(b&&!b.disabled&&+b.dataset.v!==SLOT[curSlot].kind)send({t:'slot',s:curSlot,k:0,v:+b.dataset.v})});
@@ -1268,7 +1396,7 @@ function txRender(){if(!TXT(track))return;const t=track,T=TX[t],V=T.vcf,L=txLane
  const knobs=(host,list)=>{const h=$(host);if(!h)return;list.forEach(k=>encoder(h,k,k=>k.set(k.v)))};
  // SEQ: on, sequencer, the pattern (the drum voice's), the track's own choices
  $('tx-seq').innerHTML=`<div class="vrow"><button id="tx-on" aria-pressed="${!!T.on}">${TNAME[t]} ${T.on?'on':'off'}</button>
-  ${t===8?`<span class="legend">Seeds</span>${tseg('tx-seq-s',['Density','Wave notes','16ths','Lane'],T.seq)}`:`<span class="legend">Sequencer</span>${tseg('tx-seq-s',['Euclid','Marbles','Shift'],T.seq)}`}
+  ${t===8?`<span class="legend">Seeds</span>${tseg('tx-seq-s',['Density','Wave notes','16ths','Lane','Steps'],STEPS[curSlot].on?4:T.seq)}`:`<span class="legend">Sequencer</span>${tseg('tx-seq-s',['Euclid','Marbles','Shift','Steps'],STEPS[curSlot].on?3:T.seq)}`}
   ${DR(t)?`<span class="legend">Voice</span>${tseg('tx-voice',['Kick','Snare','Hat','Open hat'],T.voice)}<button id="tx-von" aria-pressed="${!!L.on}">Voice ${L.on?'on':'off'}</button>`:''}
   ${t===5?`<span class="legend">Style</span>${tseg('tx-style',['Chord','Arp','Bass'],T.style)}`:''}
   ${BS(t)?`<span class="legend">Pattern</span>${tseg('tx-pat',['Root','Octaves','Root-5th','Arp'],T.pat)}`:''}
@@ -1320,7 +1448,7 @@ function txWire(t){const T=TX[t];
  const on=(id,f)=>{const el=$(id);if(el)el.addEventListener('click',e=>{const b=e.target.closest('button');if(b)f(+(b.dataset.v??b.dataset.tx),b)})};
  $('tx-on').addEventListener('click',()=>{T.on=T.on?0:1;onSend(t);txRender();txScreens();buildPanel(curSec)});
  if($('tx-bsrc'))$('tx-bsrc').addEventListener('change',()=>setBeadsSrc(+$('tx-bsrc').value));
- on('tx-seq-s',v=>{T.seq=v;seqSend(t);txRender();txScreens()});
+ on('tx-seq-s',v=>{const st=v===(t===8?4:3);stSet(st);if(!st){T.seq=v;seqSend(t)}else setTimeout(seqChanged);txRender();txScreens()});
  on('tx-voice',v=>{T.voice=v;txRender();txScreens();buildPanel(curSec)});on('tx-voice2',v=>{T.voice=v;txRender();txScreens();buildPanel(curSec)});
  if($('tx-von'))$('tx-von').addEventListener('click',()=>{const D=T.d[T.voice];D.on=D.on?0:1;send({t:'drum',i:DI(t),v:T.voice,k:6,x:D.on});txRender();txScreens()});
  on('tx-model',v=>{T.d[T.voice].model=v;send({t:'drum',i:DI(t),v:T.voice,k:0,x:v});txRender();txScreens()});
@@ -1343,11 +1471,11 @@ const txSV=(l,n,cur,set)=>VP(l,0,n-1,cur,set);
 const TXP={
  seq:t=>{const T=TX[t],L=txLane(t),r=()=>{txRender();txScreens()};
   if(t===8){const pat=(f,l,lo,hi)=>VP(l,lo,hi,()=>T[f],v=>{T[f]=v;if(f==='steps')T.hits=Math.min(T.hits,v);patSend(8);r()});
-   return [[VP('Input',0,9,()=>T.src,v=>setBeadsSrc(v),v=>BSRC[v]),'IN'],[VP('Seeds',0,3,()=>T.seq,v=>{T.seq=v;seqSend(8);r()},v=>['Dens','Notes','16th','Lane'][v]),'SED'],
+   return [[VP('Input',0,9,()=>T.src,v=>setBeadsSrc(v),v=>BSRC[v]),'IN'],[VP('Seeds',0,4,()=>STEPS[curSlot].on?4:T.seq,v=>{stSet(v===4);if(v<4){T.seq=v;seqSend(8)}else setTimeout(seqChanged);r()},v=>['Dens','Notes','16th','Lane','Steps'][v]),'SED'],
     [togVP('Freeze',()=>bst.freeze,'bfreeze'),'FRZ'],[VP('On',0,1,()=>T.on,v=>{T.on=v;onSend(t);r()},v=>v?'On':'Off'),'ON'],
     [pat('hits','Hits',0,16),'HIT'],[pat('steps','Steps',1,16),'STP'],[pat('rot','Rotate',0,15),'ROT'],[pTempo,'BPM']]}
   const pat=(f,l,lo,hi)=>VP(l,lo,hi,()=>txLane(t)[f],v=>{const L=txLane(t);L[f]=v;if(f==='steps')L.hits=Math.min(L.hits,v);if(f!=='steps'&&f!=='hits'&&f!=='rot'){}patSend(t);r()});
-  return [[VP('Sequencer',0,2,()=>T.seq,v=>{T.seq=v;seqSend(t);r()},v=>['Euclid','Marbles','Shift'][v]),'SEQ'],
+  return [[VP('Sequencer',0,3,()=>STEPS[curSlot].on?3:T.seq,v=>{stSet(v===3);if(v<3){T.seq=v;seqSend(t)}else setTimeout(seqChanged);r()},v=>['Euclid','Marbles','Shift','Steps'][v]),'SEQ'],
    DR(t)?[VP('Voice',0,3,()=>T.voice,v=>{T.voice=v;r();buildPanel(curSec)},v=>['Kick','Snare','Hat','Open'][v]),'VOC']:BS(t)||t===7?[VP('Pattern',0,3,()=>T.pat,v=>{T.pat=v;trkSend(t,t===7?57:29,v);r()},v=>(t===7?['Root','Up','UpDn','Rand']:['Root','Oct','5th','Arp'])[v]),'PAT']:t===5?[VP('Style',0,2,()=>T.style,v=>{T.style=v;seqSend(t);r()},v=>['Chord','Arp','Bass'][v]),'STY']:null,
    t===5||BS(t)||t===7?[VP('Octave',-2,2,()=>T.oct,v=>{T.oct=v;if(t===5)send({t:'w2',m:'cfg',k:1,v});else trkSend(t,t===7?56:28,v);r()},v=>sgn(v)),'OCT']:null,
    [VP('On',0,1,()=>T.on,v=>{T.on=v;onSend(t);r()},v=>v?'On':'Off'),'ON'],
@@ -1416,7 +1544,7 @@ function applySnap(S,sceneI){
   const s0=S.s[0];SK.forEach(x=>{x.v=s0[x.key];x.draw&&x.draw()});
   Object.assign(ss,{on:s0[10]>.5?1:0,mode:s0[6],slices:s0[16]>.5?0:s0[7],auto:s0[16]>.5?1:0,pmode:s0[15],order:s0[8],rev:s0[9]>.5?1:0,steps:s0[11],hits:s0[12],rot:s0[13],seq:s0[20],pcm:null,name:'DEMO BREAK'});
   Object.assign(ssv,{m:[s0[21],s0[22]],cut:[s0[23],s0[24]],res:[s0[25],s0[26]],par:s0[27]>.5?1:0,drive:s0[28],env:s0[29],envMs:s0[30]});
-  segOn('seq2',ss.seq);segOn('smode',ss.mode);segOn('sslices',ss.slices);segOn('sorder',ss.order);segOn('spmode',ss.pmode);
+  segOn('seq2',ss.seq);if(typeof stSegs==='function')stSegs();segOn('smode',ss.mode);segOn('sslices',ss.slices);segOn('sorder',ss.order);segOn('spmode',ss.pmode);
   $('son').textContent='Sampler '+(ss.on?'on':'muted');$('son').setAttribute('aria-pressed',!!ss.on);$('srev').classList.toggle('on',!!ss.rev);
   svUI();sPat();sPads();
   // modulation and FX
@@ -1436,7 +1564,7 @@ function applySnap(S,sceneI){
  [[TX[6],d6],[TX[10],d10]].forEach(([T,dd])=>Object.assign(T,{on:dd[0]>.5?1:0,level:dd[1],seq:dd[2],vcf:vc(dd,10),wave:dd[20],sub:dd[21],glide:dd[22],atk:dd[23],dec:dd[24],sus:dd[25],rel:dd[26],gate:dd[27],oct:dd[28],pat:dd[29],steps:dd[30],hits:dd[31],rot:dd[32]}));
  Object.assign(T4,{on:s1[10]>.5?1:0,level:s1[3],seq:s1[20],vcf:vc(s1,21),pitch:s1[2],pmode:s1[15],start:s1[0],end:s1[1],atk:s1[4],dec:s1[5],steps:s1[11],hits:s1[12],rot:s1[13]});
  if(sceneI>=0){T4.demo=1;T4.name='MALLETS'}
- applySlots(S.slots);sendsFromSnap(S.send);
+ applySlots(S.slots);sendsFromSnap(S.send);S.steps.forEach((D,i)=>STEPS[i+1]=stFrom(D));stFill(!!S.fill);
  {const b=S.m[3],T8=TX[8];Object.assign(T8,{on:b[0]>.5?1:0,seq:b[11]|0,src:b[12]|0,level:b[13],steps:b[14],hits:b[15],rot:b[16]});$('bsrc').value=T8.src}
  const d7=S.t7,T7=TX[7];Object.assign(T7,{on:d7[0]>.5?1:0,level:d7[1],seq:d7[2]});Object.entries(EK).forEach(([f,k])=>T7[f]=d7[k]);
  const w2=S.w2,c2=S.wc2;Object.assign(T5,{on:c2[4]<.5?1:0,seq:c2[0]===4?1:c2[0]===3?2:0,style:c2[0]<3?c2[0]:T5.style,oct:c2[1],gate:c2[2],vol:Math.round(c2[3]*2)/2,steps:c2[6],hits:c2[7],rot:c2[8],pre:S.wp2,
@@ -1476,7 +1604,9 @@ async function start(){
   else if(d.t==='smp')smpInfo(d.a)
   else if(d.t==='sov')smpOv(d.ov,d.len)
   else if(d.t==='gr')showGR(d.g)
-  else if(d.t==='tinfo')txLive(d.a,d.s2,d.ov)
+  else if(d.t==='tinfo'){txLive(d.a,d.s2,d.ov);stLive(d.pos)}
+  else if(d.t==='steps'){STEPS[d.s]=stFrom(d.D);if(d.s===curSlot)stRender()}
+  else if(d.t==='lockval')stLockVal(d)
   else if(d.t==='snap')applySnap(d.S,d.scene);
   else if(d.t==='slots')slotsBack(d.S,d.s,d.want);
   else if(d.t==='err')$('msg').textContent='Engine failed to load: '+d.m};
@@ -1542,6 +1672,7 @@ let prox=[],footCache=[];
 const pageMap0=pg=>{if(TXT(track)&&TXP[pg])return TXP[pg](track);if(pg==='gen')pg=track===2?'sampler':'osc';const m=PAGES[pg];return (typeof m==='function'?m():m)||[]};
 // SEQ: line 1 the track's sequencer and lane; line 2 the module that plays it (Marbles, the shift register)
 const pageMap=pg=>{const m=pageMap0(pg);if(pg!=='seq')return m;const q=trackSeq();if(!q)return m;
+ if(q===3)return stFooter(m[0]);
  const mod=pageMap0(q===1?'marbles':'shift');return [m[0],m[1],m[2],m[3],mod[0],mod[1],mod[2],mod[3]]};
 function buildPanel(pg){const map=pageMap(pg);prox=[];footCache=[];
  for(let r=0;r<2;r++){const host=$('pk'+r);host.innerHTML='';
@@ -1553,7 +1684,7 @@ function buildPanel(pg){const map=pageMap(pg);prox=[];footCache=[];
 function panelSync(){const map=pageMap(curSec);
  prox.forEach(px=>{if(!px)return;const v=tget(px.t);if(v!==px.v&&!$('k-'+px.k).classList.contains('act')){px.v=v;px.draw()}});
  if(!sc)return;
- for(let i=0;i<8;i++){const e=map[i],txt=e&&e[0]?e[1]+'|'+short(e[1],e[0].f(tget(e[0]))):'';
+ for(let i=0;i<8;i++){const e=map[i],txt=e&&e[0]?(e[1]+'|'+short(e[1],e[0].f(tget(e[0])))).replace(/×/g,'X').replace(/½/g,'/2').replace(/¼/g,'/4'):'';
   if(footCache[i]===txt)continue;footCache[i]=txt;
   const m=new Uint8Array(sc.e.memory.buffer,sc.e.scr_buf(),96);m.fill(0);for(let j=0;j<Math.min(95,txt.length);j++)m[j]=txt.charCodeAt(j)&127;sc.e.scr_foot(i)}}
 setInterval(panelSync,150);

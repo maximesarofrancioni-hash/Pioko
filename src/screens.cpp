@@ -40,6 +40,9 @@ void scr_modal_lane (int n, int k, int r, int on);
 void scr_modal_live (int note, int exc, int res);
 void scr_tfx_ins (int k, int type, int a, int b, int c);
 void scr_tfx_mix (int level, int pan, int sa, int sb);
+uint8_t *scr_step_flags (void);
+uint8_t *scr_step_vel (void);
+void scr_steps_at (int sel, int pos);
 }
 
 namespace {
@@ -153,7 +156,7 @@ void Family (char *out, const char *name)
 const char *const kSeqShort[3] = { "EUC", "MRB", "SHF" };
 
 int TrackScreen (int t) { static const int k[10] = { ScreenSeq, ScreenSampler, ScreenDrums, ScreenSampler, ScreenSeq, ScreenBass, ScreenModal, ScreenBeads, ScreenDrums, ScreenBass }; return k[t % 10]; }
-bool IsTrackScreen (int n) { return n == ScreenSeq || n == ScreenSampler || n == ScreenDrums || n == ScreenBass || n == ScreenModal || n == ScreenBeads || n == ScreenFilter || n == ScreenTFx; }
+bool IsTrackScreen (int n) { return n == ScreenSteps || n == ScreenSeq || n == ScreenSampler || n == ScreenDrums || n == ScreenBass || n == ScreenModal || n == ScreenBeads || n == ScreenFilter || n == ScreenTFx; }
 int Lane (int t) { return t == 4 ? 1 : 0; }			// osc440 tracks 1 and 5
 int Smp (int t) { return t == 3 ? 1 : 0; }			// samplers 2 and 4
 int VcfTrack (int t) { return t + 1; }				// fl_trk_set's numbering: 2, 3, 4, 6
@@ -348,6 +351,36 @@ void ModalScreen (unsigned now)
 	Foot (1, "PAT", kPatS[pat]); FootInt (2, "OCT", oct, true); FootInt (3, "GEO", P (50));
 }
 
+// STEPS: the page of 16 steps that holds the step the keys edit; the step playing (Live)
+void StepsScreen (const TUiState &S, unsigned now)
+{
+	static const char *const kCond[20] = { "", "12%", "25%", "50%", "75%", "1:2", "2:2", "1:3", "2:3", "3:3", "1:4", "2:4",
+					       "3:4", "4:4", "1:8", "FIL", "!FL", "PRE", "!PR", "1ST" };
+	static const char *const kSpd[4] = { "X2", "X1", "X1/2", "X1/4" };
+	const int s = S.nSlot, len = (int) fl_seq_get (s, 1), sel = S.nStep, o = sel / 16 * 16;
+	uint8_t *F = scr_step_flags (), *V = scr_step_vel ();
+	for (int k = 0; k < 16; k++)
+	{
+		const int i = o + k;
+		bool lock = false;
+		for (int j = 0; j < 4; j++) if (fl_step_get (s, i, 10 + j) >= 0.f) lock = true;
+		F[k] = (uint8_t) ((fl_step_get (s, i, 0) > 0.5f ? 1 : 0) | (lock ? 2 : 0) | (fl_step_get (s, i, 5) > 0.5f ? 4 : 0) |
+				  (fl_step_get (s, i, 6) > 0.5f ? 8 : 0) | (i >= len ? 16 : 0));
+		V[k] = (uint8_t) Round (fl_step_get (s, i, 2) * 100.f);
+	}
+	const int pos = fl_seq_pos (s);
+	scr_steps_at (sel - o, pos >= o && pos < o + 16 ? pos - o : -1);
+	char sub[48], *p = sub;
+	p = Cat (p, fl_seq_get (s, 0) > 0.5f ? "" : "OFF  "); p = Int (p, len, false); p = Cat (p, " STEPS "); p = Cat (p, kSpd[(int) fl_seq_get (s, 2) & 3]);
+	p = Cat (p, "  STEP "); p = Int (p, sel + 1, false); p = Cat (p, " "); p = Cat (p, kCond[(int) fl_step_get (s, sel, 5) % 20]);
+	MText (0, "STEPS"); MText (1, sub);
+	Foot (0, "SEQ", fl_seq_get (s, 0) > 0.5f ? "STEPS" : "LANE"); FootInt (1, "LEN", len); FootInt (2, "STP", sel + 1);
+	FootInt (3, "TRG", fl_step_get (s, sel, 0) > 0.5f ? 1 : 0);
+	FootInt (4, "NOT", Round (fl_step_get (s, sel, 1)), true); FootInt (5, "VEL", Round (fl_step_get (s, sel, 2) * 100.f));
+	FootInt (6, "RTG", Round (fl_step_get (s, sel, 6))); FootInt (7, "MIC", Round (fl_step_get (s, sel, 4) * 100.f), true);
+	(void) now;
+}
+
 // TRACK FX: the slot's inserts, level, pan, sends; the footer: the control the keys change and its neighbours
 void TFxScreen (const TUiState &S, unsigned now)
 {
@@ -483,6 +516,7 @@ void Settings (const TUiState &S, unsigned now)
 	case ScreenDrums: DrumScreen (S, now); break;
 	case ScreenBass: BassScreen (S.nTrack, now); break;
 	case ScreenTFx: TFxScreen (S, now); break;
+	case ScreenSteps: StepsScreen (S, now); break;
 	case ScreenModal: ModalScreen (now); break;
 	case ScreenBeads: BeadsScreen (now); break;
 	default: FxScreens (now); break;
@@ -513,6 +547,12 @@ void Live (const TUiState &S, unsigned now)
 	}
 	scr_bass_cur (ti[bO + 2] > 0.5f ? (int) ti[bO + 1] : -1);
 	if (nScreen == ScreenBeads || nScreen == ScreenFx) BeadsState ();	// its levels
+	if (nScreen == ScreenSteps)		// the step playing
+	{
+		static int nLastPos = -2;
+		const int pos = fl_seq_pos (S.nSlot), o = S.nStep / 16 * 16;
+		if (pos != nLastPos) { nLastPos = pos; scr_steps_at (S.nStep - o, pos >= o && pos < o + 16 ? pos - o : -1); }
+	}
 	if (nScreen == ScreenModal)
 	{
 		const float exc = ti[15] < 1.f ? ti[15] : 1.f, res = 0.6f * sqrtf (ti[16] > 0.f ? ti[16] : 0.f);

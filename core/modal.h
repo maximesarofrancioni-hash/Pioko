@@ -30,6 +30,7 @@ public:
 	void Init (float sampleRate);			// everything back to its defaults
 	bool Hit (int step) const;
 	void Tick (int step, int bar, double samplesPer16th);	// its lane, on the song's chords
+	void Play (int step, int bar, double samplesPer16th, float vel, int transpose, float gateMul);	// one hit of its pattern
 	void Note (int note, float vel, double gateSamples);	// from outside
 	void Render (float *outL, float *outR, int n);	// adds n frames
 	unsigned Triggers (void) const { return m_trigs; }

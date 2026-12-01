@@ -40,6 +40,11 @@ bool ModalTrack::Hit (int step) const
 void ModalTrack::Tick (int step, int bar, double sp16)
 {
 	if (!Hit (step)) return;
+	Play (step, bar, sp16, step % 4 == 0 ? 0.9f : 0.7f, 0, 1.f);
+}
+
+void ModalTrack::Play (int step, int bar, double sp16, float vel, int transpose, float gateMul)
+{
 	const Chord &c = chords::Get (g_progression, bar);
 	const int n = c.count > 0 ? c.count : 1;
 	int k = 0;
@@ -63,7 +68,7 @@ void ModalTrack::Tick (int step, int bar, double sp16)
 		break;
 	}
 	m_count++;
-	Note (c.n[k] + 12 * octave, step % 4 == 0 ? 0.9f : 0.7f, gate * sp16);
+	Note (c.n[k] + 12 * octave + transpose, vel, gate * gateMul * sp16);
 }
 
 void ModalTrack::Note (int note, float vel, double gateSamples)

@@ -53,6 +53,12 @@ public:
     bool Hit(int step) const;
     void Tick(int step, int bar, double samplesPer16th);
     void Trigger(int slice);              // slice < 0: the whole region
+    float trigVel = 1.f;                  // the next Trigger's velocity
+    // the step sequencer's hit: the slice the lane would play on this step (slice < 0), or that slice
+    void Fire(int step, int bar, double samplesPer16th, int slice, float vel);
+private:
+    void Play(int step, int bar, double samplesPer16th);   // the lane's hit: its mode and order
+public:
 
     // resampling
     void Arm(int bars) { m_armBars = bars; m_rec = bars > 0 ? 1 : 0; }
@@ -82,6 +88,7 @@ private:
         double pos = 0.0, inc = 1.0, stop = 0.0;  // stop: frame where it ends (inc's direction)
         float env = 0.f, att = 0.f, dec = 1.f, choke = 1.f, chokeStep = 0.f;
         bool attacking = false;
+        float vel = 1.f;                      // the trigger's velocity (the step sequencer's)
         unsigned age = 0;
         bool stretch = false;                 // keep time: two grains read at the pitch ratio
         double lo = 0.0, hi = 0.0;            // the slice / region read

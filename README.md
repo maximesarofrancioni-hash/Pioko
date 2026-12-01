@@ -6,13 +6,13 @@ An eight-track groovebox laid out like an Elektron Tonverk: each track picks its
 voice, a slicing sampler, a drum machine (Mutable Instruments Plaits' drum models), a mono bass (these four through
 two [sst-filters](https://github.com/surge-synthesizer/sst-filters) models), a modal voice (Mutable Instruments
 Elements) or Beads (on the mix, a track or an external input) - then two insert effects, its level and pan, and two
-sends (a reverb, a tempo-synced delay). Sequenced by Euclidean patterns, Mutable Instruments Marbles or a shift
-register on the song's chords, modulated by Tides 2, the master through the SP-303 Vinyl Sim. Eight scenes set it all up in one go. It runs as a bare-metal Pi 4 kernel
+sends (a reverb, a tempo-synced delay). Sequenced by Euclidean patterns, Mutable Instruments Marbles, a shift
+register on the song's chords, or each track's own step sequencer with parameter locks, modulated by Tides 2, the master through the SP-303 Vinyl Sim. Eight scenes set it all up in one go. It runs as a bare-metal Pi 4 kernel
 ([Circle](https://github.com/rsta2/circle)) into a PCM5102 DAC, and in the browser with a display and an effects
 page (see [Browser version](#browser-version)). Both run the same engine, `core/`.
 
 ```
-            SEQ (per track: Euclid | Marbles | shift register), on the song's chords
+            SEQ (per track: Euclid | Marbles | shift register | steps), on the song's chords
 Track 1-8:  MACHINE -> INSERT 1 -> INSERT 2 -> level, pan --+--------------------> MIX -> limiter -> Vinyl Sim
                                                             +-> send A: reverb --+
                                                             +-> send B: delay  --+
@@ -26,6 +26,14 @@ MACHINE, one per track, from the instances there are:
            through it) or the external input; grains at its density or seeded by its lane   1
 INSERTS: off, drive, bit crusher, filter, chorus, compressor (core/fx/trackfx.h)
 ```
+
+**Steps** (`core/stepseq.h`), as on an Elektron: each track can play its own step sequencer instead of its
+Euclidean lane, Marbles or the register - up to 64 steps, its length (1-64) and speed (x2, x1, x1/2, x1/4) per track.
+Each step is a trig or not, with its note (osc440, bass, modal voice: a transposition; the sampler: a slice, or the
+lane's; the drums: which voices), velocity, length, micro-timing (up to 45 % of a step early or late), condition
+(12-75 %, A:B such as 1:2 or 3:4, FILL, NOT FILL, PRE, NOT PRE, FIRST), retrigs (up to 7, at 1/16 to 1/64) and up
+to four parameter locks: any of the machine's main controls, its inserts' and its sends', set on the trig and back
+at the next one. Turned on with an empty grid, it takes the track's lane, so it plays on as it was.
 
 By default track n plays instance n: 1 osc A, 2 sampler A, 3 drums A, 4 sampler B, 5 osc B, 6 bass A, 7 modal,
 8 Beads; drums B and bass B start free. A track takes a free instance of the machine you pick (if both of a kind are
@@ -135,6 +143,12 @@ e / E      density -/+                  r / R    feedback -/+
 { / }      dry / wet -/+                a / A    reverb -/+
 j / J      pitch -/+ 1 st               o / O    its level (on a track or the input) -/+
 p          freeze                       k        quality: dirty tape > clean tape > vintage > digital
+
+steps (the STEPS screen)
+#          the track's step sequencer on / off (turned on empty, it takes the lane)
+; / :      the step -/+                 '        its trig on / off
+_ / +      its transposition (drums: the next set of voices; sampler: its slice)
+"          its condition
 
 track FX (the TRACK FX screen)
 I / K      insert 1 / 2: off > drive > bit crusher > filter > chorus > compressor
@@ -278,8 +292,10 @@ TRACK FX. SEQ holds the scene buttons and the song's chords: a scene loads in th
 Page keys, left to right: SEQ | GEN | VCF (FILTER) | AMP (ENV) | MOD (TIDES, MATRIX) | FX. SEQ and GEN are one page
 each, for whatever the track uses: GEN shows the track's machine (the osc440 pages - the same for
 osc440 A and B, each keeping its own settings - the sampler's, or the drums', bass's, modal voice's or Beads' panel);
-SEQ the scenes, the chords and the track's lane, with Marbles or the shift register under it when one of them plays
-the track (the display and the encoders follow: the lane's, then the module's). The header holds tempo, swing and the track.
+SEQ the scenes, the chords and the track's lane, with Marbles, the shift register or the step grid under it when one
+of them plays the track (the display and the encoders follow). The grid: click a step to put a trig there or take it
+away and to edit it - its note (or voices, slice), velocity, length, micro-timing, condition, retrigs and four
+parameter locks, each picked from the machine's controls and starting at the value it has now. The header holds tempo, swing and the track.
 
 The display is 150 x 112, shown at 4x on a 600 x 450 AMOLED. Its footer has two parameter lines: line 1 is what
 the four front panel encoders turn on the current page, line 2 the four encoders under the screen (the page maps eight

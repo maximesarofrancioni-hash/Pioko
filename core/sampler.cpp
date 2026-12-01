@@ -122,6 +122,21 @@ void Sampler::Tick(int step, int bar, double samplesPer16th)
     if (m_rec == 2 || !on || m_len < 64 || external) return;
     Update();
     if (!Hit(step)) return;
+    Play(step, bar, samplesPer16th);
+}
+
+void Sampler::Fire(int step, int bar, double samplesPer16th, int slice, float vel)
+{
+    if (m_rec == 2 || !on || m_len < 64) return;
+    Update();
+    trigVel = vel;
+    if (slice >= 0) Trigger(slice);
+    else Play(step, bar, samplesPer16th);
+    trigVel = 1.f;
+}
+
+void Sampler::Play(int step, int bar, double samplesPer16th)
+{
     int n = m_nSlices;
     if (mode == 0) { Trigger(-1); return; }
     if (order == 1) { m_rand = m_rand * 1664525u + 1013904223u; Trigger((int)((m_rand >> 16) % (unsigned)n)); return; }
@@ -180,6 +195,7 @@ void Sampler::Trigger(int slice)
     v.env = 0.f; v.attacking = true;
     v.dec = decayMs > 0.f ? expf(logf(0.001f) / (decayMs * 0.001f * m_sr)) : 1.f;   // -60 dB after decayMs
     v.choke = 1.f; v.chokeStep = 0.f;
+    v.vel = trigVel;
     v.age = ++m_clock;
     v.active = true;
     m_lastSlice = slice;
@@ -226,7 +242,7 @@ void Sampler::Render(float *l, float *r, int n)
                     if ((v.gPh[g] += 1.f) >= G) { v.gPh[g] -= G; v.gAnchor[g] = v.pos; }
                 }
             }
-            float s = x * v.env * fade * v.choke * level;
+            float s = x * v.env * fade * v.choke * level * v.vel;
             l[i] += s; r[i] += s;
             v.pos += v.inc;
         }

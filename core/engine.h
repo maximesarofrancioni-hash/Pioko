@@ -73,6 +73,14 @@ float fl_slot_get(int s, int key);
 int fl_inst_slot(int inst);
 void fl_send_set(int k, int key, float v);
 float fl_send_get(int k, int key);
+void fl_seq_set(int s, int key, float v);
+float fl_seq_get(int s, int key);
+int fl_seq_pos(int s);
+void fl_seq_lane(int s);
+void fl_seq_clear(int s);
+void fl_step_set(int s, int i, int key, float v);
+float fl_step_get(int s, int i, int key);
+float fl_lock_get(int s, int code);
 
 #ifdef __cplusplus
 }

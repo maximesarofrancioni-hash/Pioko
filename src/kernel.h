@@ -82,6 +82,7 @@ private:
 	int			m_nSlot;		// 1..8: the track (slot) the keys edit
 	int			m_nTrack;		// 0..9: the machine instance it plays (fl_trk_set's numbering - 1)
 	int			m_nFxFocus;		// the track FX control '<' '>' change
+	int			m_nStep;		// the step the step keys edit (0..63)
 	int			m_nDrumVoice;		// 0..3: the drum voice they edit
 	int			m_nExciter;		// track 7: the exciter k chose last (kExciter)
 	int			m_nScene;

@@ -57,6 +57,7 @@ CKernel::CKernel (void)
 	m_nSlot (1),
 	m_nTrack (0),
 	m_nFxFocus (0),
+	m_nStep (0),
 	m_nDrumVoice (0),
 	m_nExciter (0),
 	m_nScene (0),
@@ -460,6 +461,23 @@ void CKernel::HandleKey (char c)
 		break;
 	}
 	case '/': case '<': case '>': case 'I': case 'K': FxKey (c); nShow = ScreenTFx; break;
+	// the track's step sequencer: # on / off (turned on empty, it takes the lane), ; : the step, ' its trig,
+	// _ + its transposition (the drums: the next voice set; the sampler: its slice), " its condition
+	case '#': case ';': case ':': case '\'': case '_': case '+': case '"':
+	{
+		const int s = m_nSlot, len = (int) fl_seq_get (s, 1);
+		if (c == '#') fl_seq_set (s, 0, fl_seq_get (s, 0) > 0.5f ? 0.f : 1.f);
+		else if (c == ';' || c == ':') m_nStep = (m_nStep + (c == ':' ? 1 : len - 1)) % (len > 0 ? len : 16);
+		else if (c == '\'') fl_step_set (s, m_nStep, 0, fl_step_get (s, m_nStep, 0) > 0.5f ? 0.f : 1.f);
+		else if (c == '"') fl_step_set (s, m_nStep, 5, (float) (((int) fl_step_get (s, m_nStep, 5) + 1) % 20));
+		else
+		{
+			const float n = fl_step_get (s, m_nStep, 1), d = c == '+' ? 1.f : -1.f;
+			fl_step_set (s, m_nStep, 1, IsDrums (t) ? (float) (((int) n + (int) d + 15) % 15 + 1) : n + d);
+		}
+		nShow = ScreenSteps;
+		break;
+	}
 	case 'c':			// the song's progression
 		fl_wave_cfg (5, (float) (((int) fl_wave_cfg_get (5) + 1) % fl_num_progressions ()));
 		nShow = ScreenTrack;
@@ -592,6 +610,7 @@ void CKernel::HandleKey (char c)
 void CKernel::UiState (TUiState &S)
 {
 	S.bPlaying = m_bPlaying; S.nTrack = m_nTrack; S.nSlot = m_nSlot; S.nFxFocus = m_nFxFocus; S.nDrumVoice = m_nDrumVoice;
+	S.nStep = m_nStep;
 	S.pScene = pyoko_scene_name (m_nScene);
 	S.pSmpName[0] = m_pSmpName[0]; S.pSmpName[1] = m_pSmpName[1];
 }
@@ -746,6 +765,8 @@ void CKernel::PrintHelp (void)
 		"e/E density, r/R feedback, { } dry/wet, a/A reverb, j/J pitch, o/O level, p freeze, k quality");
 	m_Logger.Write (FromKernel, LogNotice,
 		"Track FX: I / K insert 1 / 2 type, / the next control (inserts, level, pan, sends, the reverb and delay), < > change it");
+	m_Logger.Write (FromKernel, LogNotice,
+		"Steps: # on/off (from the lane), ; : step -/+, ' trig, _ + transpose (drums: voices; sampler: slice), \" condition");
 	m_Logger.Write (FromKernel, LogNotice,
 		"FX: B Beads on/off | V Vinyl Sim on/off, h/H comp, u/U noise, d/D wow, ( ) input dB, - = output dB, "
 		"C compressor firmware/reconstructed");
