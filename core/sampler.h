@@ -69,6 +69,7 @@ public:
     void Fire(int step, int bar, double samplesPer16th, int slice, float vel, float len = 1.f);
     void Note(int note, float vel, double gateSamples);    // KEYS: a note (MIDI)
     int Zone(int note, float vel, int *root) const;        // KEYS: the slice a note plays, -1 none
+    void Release(int note);                                // KEYS: that note's voices released now (MIDI note off)
     int LastNote() const { return m_lastNote; }
 private:
     void Play(int step, int bar, double samplesPer16th);   // the lane's hit: its mode and order
@@ -110,6 +111,7 @@ private:
         float gPh[2] = {0.f, 0.f};
         float ratio = 1.f;
         double hold = -1.0;                   // KEYS: samples to the release, -1 none
+        int note = -1;                        // KEYS: the note it plays
     };
     void ChordNote(int k, float vel, int transpose, double gateSamples);   // KEYS: the chord's tone k (-1 the pattern's)
     int m_bar = 0, m_count = 0, m_idx = 0, m_dir = 1, m_lastNote = -1;

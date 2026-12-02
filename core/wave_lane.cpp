@@ -104,6 +104,12 @@ bool WaveLane::Hit(int s) const
     return (i * hits) % steps < hits;
 }
 
+void WaveLane::ExternalRelease(int note)
+{
+    for (int i = 0; i < m_nHeld; ++i)
+        if (m_held[i].note == note && m_held[i].left > 1e-9) m_held[i].left = 1e-9;   // off in the next block
+}
+
 void WaveLane::NoteOn(int note, float vel)
 {
     if (note < 0 || note > 127)

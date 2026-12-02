@@ -26,6 +26,7 @@ class WaveLane
     void AllNotesOff();
     // A note from an outside source (shift register, Marbles), gate in samples
     void ExternalNote(int note, float vel, double gateSamples);
+    void ExternalRelease(int note);           // a held note's gate ends now (MIDI note off)
     // Modulation: base + offset, without changing the stored base value
     void ModParam(uint16_t id, float offset);
     bool Hit(int s) const;

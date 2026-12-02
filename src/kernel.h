@@ -17,6 +17,8 @@
 #include <circle/multicore.h>
 #include <circle/memory.h>
 #include <SDCard/emmc.h>
+#include <circle/usb/usbhcidevice.h>
+#include <circle/usb/usbmidi.h>
 #include <fatfs/ff.h>
 #include "config.h"
 #include "screens.h"
@@ -78,6 +80,9 @@ private:
 	int ScanSamples (void);			// the WAVs in SD:/samples, sorted: how many
 	void SampleBrowse (int nDir);		// the next / previous one (shown, not loaded)
 	void SampleLoad (void);			// the one shown into the track's sampler
+	void PollMIDI (void);			// a USB MIDI device plugged in or out
+	static void MIDIPacket (unsigned nCable, u8 *pPacket, unsigned nLength);	// (from an interrupt: queues the bytes)
+	static void MIDIRemoved (CDevice *pDevice, void *pContext);
 private:
 	CActLED			m_ActLED;
 	CKernelOptions		m_Options;
@@ -89,6 +94,8 @@ private:
 	CCPUThrottle		m_CPUThrottle;
 	CLogger			m_Logger;
 	CEMMCDevice		m_EMMC;
+	CUSBHCIDevice		m_USBHCI;
+	boolean			m_bUSB;
 	FATFS			m_FileSystem;
 	boolean			m_bSD;			// the SD card mounted: projects can be saved and loaded
 	int			m_nProject;		// 1..8: the project slot ! and @ save to and load from

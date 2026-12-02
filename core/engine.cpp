@@ -69,6 +69,7 @@ static unsigned wave2Quiet = 0;       // blocks since track 5 was muted (its tai
 static float wbuf[512];
 static float waveL[kBlock], waveR[kBlock];   // the wave lane alone, for its spectrum
 static int lastStep = -1, lastBar = -1;
+
 static float sampleRate = 44100.f;
 static mods::Shift shiftReg;
 static mods::MarblesState marbles;
@@ -113,6 +114,25 @@ static float finL[kBlock], finR[kBlock];
 enum Machine { kNone, kMOsc, kMSmp, kMDrums, kMBass, kMModal, kMBeads, kMachines };
 static const int kInstKind[11] = {kNone, kMOsc, kMSmp, kMDrums, kMSmp, kMOsc, kMBass, kMModal, kMBeads, kMDrums, kMBass};
 static const int kNumInst = 10, kNumSlots = 8;
+static const double kMidiHold = 1e12;      // a held note's gate, in samples: until its note off
+static struct
+{
+    bool on = true, sync = false, running = true;
+    int chanMode = 0, focus = 1;
+    uint8_t status = 0, data[2] = {0, 0};
+    int nData = 0;
+    bool sysex = false;
+    int lastNote = -1;
+    unsigned count = 0;
+    unsigned long pulses = 0, pending = 0;    // clock pulses since Start; 16ths due
+    long long blockAt = 0;                    // samples rendered (the clock's time base)
+    long long pulseAt[25] = {};               // the last 25 pulses' times: a beat
+    int nPulse = 0;
+    long long lastPulse = -1000000;
+    float bpm = 120.f;
+} midi;
+// each track's held notes, for the mono machines' last-note priority and for all-notes-off
+static struct { int8_t note[16]; float vel[16]; int n = 0; int inst = 0; } midiHeld[kNumSlots + 1];
 struct Slot { int inst = 0; float level = 1.f, pan = 0.f, send[3] = {0.f, 0.f, 0.f}; Insert ins[2]; int out = 0; };
 // the buses: a slot's output goes to the master (0) or to bus 1 / 2, which sums its slots, then has its own two
 // inserts, level, pan and sends, into the master
@@ -164,6 +184,8 @@ API void fl_init(float sr)
     // every setting back to its default (fl_reset: a scene starts from here), the objects kept: the filters keep
     // their units in sst_filter.cpp's pool
     clk = Clock(); wave = WaveLane(); wave2 = WaveLane(); wave.Init(0); wave2.Init(1); lastStep = -1; lastBar = -1;
+    for (auto &h : midiHeld) h.n = 0;   // (the MIDI settings are the device's: kept)
+    midi.pending = 0; midi.pulses = 0;
     shiftReg = mods::Shift(); marbles = mods::MarblesState(); tides = mods::TidesState(); beads = mods::BeadsState();
     vin = decltype(vin)(); lastNoteOns = 0; bdt = decltype(bdt)();
     for (int i = 0; i < kBlock; ++i) inL[i] = inR[i] = 0.f;
@@ -445,15 +467,231 @@ static void StepFire(int s, int i, int rt, float vel)
     }
 }
 
+// ---- MIDI in: a byte stream (fl_midi_byte), from the Pi's USB MIDI or the page's Web MIDI. Notes play a track's
+// machine and hold until their note off; CCs move its controls (as a knob does: an LFO on one follows it); program
+// changes 0-3 pick patterns A-D; MIDI clock can drive the song's 16ths (6 pulses each), Start / Stop / Continue and
+// song position with it.
+//   fl_midi_set (key, v): 0 on, 1 follow MIDI clock, 2 channels (0 any channel plays the track being edited, 1 channel n
+//   plays track n), 4 the track being edited (the platform keeps it current), 5 all held notes off. fl_midi_get: the same, and 5 the last
+//   note (-1 none), 6 messages so far, 7 the clock running, 8 the clock's tempo, 9 1 while clock pulses arrive.
+//   CCs: 1 LFO 1 depth, 7 level, 10 pan, 71 resonance, 74 cutoff (the modal voice: damping, brightness), 91 / 92 / 93
+//   sends A / B / C, 120 / 123 all notes off. The drums: GM notes (36 kick, 38 / 40 snare, 42 / 44 closed hat, 46 open
+//   hat). The sampler: Keys mode plays the note, else note 36 (C2) is its first slice, upward.
+static int MidiSlot(int ch)
+{
+    if (midi.chanMode == 0) return midi.focus >= 1 && midi.focus <= kNumSlots ? midi.focus : 0;
+    return ch + 1 <= kNumSlots ? ch + 1 : 0;
+}
+static void MidiPlay(int s, int note, float vel)
+{
+    const int inst = slots[s].inst;
+    switch (kInstKind[inst])
+    {
+    case kMOsc: { WaveLane &w = inst == 5 ? wave2 : wave; if (!w.mute) w.ExternalNote(note, vel, kMidiHold); break; }
+    case kMSmp:
+    {
+        Sampler &q = inst == 4 ? smp2 : smp;
+        if (!q.on) break;
+        if (q.mode == 2) { q.Note(note, vel, kMidiHold); break; }
+        const int n = q.NumSlices();
+        q.trigVel = vel;
+        q.Trigger(q.mode == 0 ? -1 : ((note - 36) % n + n) % n);
+        q.trigVel = 1.f;
+        break;
+    }
+    case kMDrums:
+    {
+        const DrumInst &D = kDrumInst[inst == 9];
+        const int v = note == 35 || note == 36 ? 0 : note == 38 || note == 40 || note == 37 || note == 39 ? 1 : note == 42 || note == 44 ? 2 : note == 46 ? 3 : -1;
+        if (D.t->on && v >= 0 && D.d->v[v].on) D.d->Trigger(v, vel);
+        break;
+    }
+    case kMBass: { const BassInst &B = kBassInst[inst == 10]; if (B.t->on) B.b->Note(note, vel, kMidiHold); break; }
+    case kMModal: if (modal.on) modal.Note(note, vel, kMidiHold); break;
+    case kMBeads: beadsStepSeed = true; break;
+    }
+}
+static void MidiNoteOn(int s, int note, float vel)
+{
+    auto &h = midiHeld[s];
+    if (h.inst != slots[s].inst) h.n = 0;
+    h.inst = slots[s].inst;
+    for (int i = 0; i < h.n; ++i) if (h.note[i] == note) { for (int j = i; j < h.n - 1; ++j) { h.note[j] = h.note[j + 1]; h.vel[j] = h.vel[j + 1]; } h.n--; break; }
+    if (h.n == 16) { for (int j = 0; j < 15; ++j) { h.note[j] = h.note[j + 1]; h.vel[j] = h.vel[j + 1]; } h.n--; }
+    h.note[h.n] = (int8_t)note; h.vel[h.n] = vel; h.n++;
+    midi.lastNote = note;
+    MidiPlay(s, note, vel);
+}
+static void MidiNoteOff(int s, int note)
+{
+    auto &h = midiHeld[s];
+    int i = 0;
+    while (i < h.n && h.note[i] != note) ++i;
+    if (i == h.n) return;
+    const bool last = i == h.n - 1;
+    for (int j = i; j < h.n - 1; ++j) { h.note[j] = h.note[j + 1]; h.vel[j] = h.vel[j + 1]; }
+    h.n--;
+    const int inst = slots[s].inst;
+    if (inst != h.inst) return;
+    switch (kInstKind[inst])
+    {
+    case kMOsc: (inst == 5 ? wave2 : wave).ExternalRelease(note); break;
+    case kMSmp: (inst == 4 ? smp2 : smp).Release(note); break;
+    case kMBass: case kMModal:              // mono: back to the last key still held (legato), else the release
+    {
+        if (!last) break;
+        MonoBass *b = kInstKind[inst] == kMBass ? kBassInst[inst == 10].b : nullptr;
+        if (h.n > 0) MidiPlay(s, h.note[h.n - 1], h.vel[h.n - 1]);
+        else if (b) b->Release();
+        else modal.Release();
+        break;
+    }
+    }
+}
+static void MidiAllOff(int s)
+{
+    while (midiHeld[s].n > 0) MidiNoteOff(s, midiHeld[s].note[midiHeld[s].n - 1]);
+}
+static void MidiCC(int s, int cc, int val)
+{
+    const int inst = slots[s].inst;
+    if (!inst) return;
+    if (cc == 120 || cc == 123) { MidiAllOff(s); return; }
+    if (cc == 1) { lfos[s][0].depth = val / 127.f; return; }
+    const int k = kInstKind[inst];
+    int code = -1;
+    switch (cc)
+    {
+    case 7: code = 2; break; case 10: code = 3; break;
+    case 91: code = 4; break; case 92: code = 5; break; case 93: code = 7; break;
+    case 74: code = k == kMOsc ? 1002 : k == kMModal ? 2051 : k == kMSmp || k == kMDrums || k == kMBass ? 2012 : -1; break;
+    case 71: code = k == kMOsc ? 1003 : k == kMModal ? 2052 : k == kMSmp || k == kMDrums || k == kMBass ? 2014 : -1; break;
+    }
+    if (code < 0) return;
+    float lo, hi;
+    CodeRange(code, lo, hi);
+    if (code == 2) hi = 1.f;                // level: 127 is unity
+    LockSet(inst, code, lo + (hi - lo) * val / 127.f);
+}
+static void MidiStart(bool fromTop)
+{
+    if (fromTop) { clk.step = 0; clk.bar = 0; lastStep = -1; }
+    midi.pulses = 0; midi.pending = 0; midi.running = true;
+}
+static void MidiMessage(uint8_t st, uint8_t d1, uint8_t d2)
+{
+    midi.count++;
+    const int type = st & 0xf0, s = MidiSlot(st & 0x0f);
+    switch (type)
+    {
+    case 0x90: if (s) { if (d2) MidiNoteOn(s, d1, d2 / 127.f); else MidiNoteOff(s, d1); } break;
+    case 0x80: if (s) MidiNoteOff(s, d1); break;
+    case 0xb0: if (s) MidiCC(s, d1, d2); break;
+    case 0xc0: if (d1 < kPatterns) fl_pat_set(0, (float)d1); break;
+    case 0xf0:
+        if (st == 0xf2 && midi.sync)          // song position: 16ths from the start
+        {
+            const int spp = d1 | d2 << 7;
+            clk.bar = spp / 16; clk.step = spp % 16; lastStep = -1;
+            midi.pulses = 0; midi.pending = 0;
+        }
+        break;
+    }
+}
+static void MidiRealtime(uint8_t b)
+{
+    switch (b)
+    {
+    case 0xf8:                              // a clock pulse: 24 a beat
+    {
+        const long long now = midi.blockAt;
+        midi.lastPulse = now;
+        for (int i = 24; i > 0; --i) midi.pulseAt[i] = midi.pulseAt[i - 1];
+        midi.pulseAt[0] = now;
+        if (midi.nPulse < 25) midi.nPulse++;
+        if (midi.nPulse == 25 && now > midi.pulseAt[24])
+        {
+            float b = (float)(60.0 * sampleRate / (double)(now - midi.pulseAt[24]));
+            if (b >= 20.f && b <= 400.f) midi.bpm += (b - midi.bpm) * (fabsf(b - midi.bpm) > 3.f ? 1.f : 0.25f);
+        }
+        if (midi.sync && midi.running)
+        {
+            if (midi.pulses % 6 == 0) midi.pending++;
+            midi.pulses++;
+            clk.bpm = midi.bpm;
+        }
+        break;
+    }
+    case 0xfa: if (midi.sync) MidiStart(true); break;     // Start
+    case 0xfb: if (midi.sync) midi.running = true; break; // Continue
+    case 0xfc: if (midi.sync) { midi.running = false; for (int s = 1; s <= kNumSlots; ++s) MidiAllOff(s); } break;   // Stop
+    }
+}
+API void fl_midi_byte(int byte)
+{
+    const uint8_t b = (uint8_t)byte;
+    if (!midi.on) return;
+    if (b >= 0xf8) { MidiRealtime(b); return; }          // anywhere, even inside another message
+    if (b == 0xf0) { midi.sysex = true; return; }
+    if (b == 0xf7) { midi.sysex = false; return; }
+    if (b & 0x80)
+    {
+        midi.sysex = false;
+        midi.status = b; midi.nData = 0;
+        if (b == 0xf6) { midi.status = 0; }             // tune request: nothing
+        return;
+    }
+    if (midi.sysex || !midi.status) return;
+    midi.data[midi.nData++] = b;
+    const int type = midi.status & 0xf0;
+    const int need = type == 0xc0 || type == 0xd0 || midi.status == 0xf3 || midi.status == 0xf1 ? 1 : 2;
+    if (midi.nData < need) return;
+    MidiMessage(midi.status, midi.data[0], need > 1 ? midi.data[1] : 0);
+    midi.nData = 0;
+    if (midi.status >= 0xf0) midi.status = 0;            // system common: no running status
+}
+API void fl_midi_set(int key, float v)
+{
+    switch (key)
+    {
+    case 0: midi.on = v > 0.5f; if (!midi.on) for (int s = 1; s <= kNumSlots; ++s) MidiAllOff(s); break;
+    case 1: midi.sync = v > 0.5f; midi.running = true; midi.pending = 0; midi.pulses = 0; break;
+    case 2: { const int m = v > 0.5f ? 1 : 0; if (m != midi.chanMode) for (int s = 1; s <= kNumSlots; ++s) MidiAllOff(s); midi.chanMode = m; break; }
+    case 5: for (int s = 1; s <= kNumSlots; ++s) MidiAllOff(s); break;   // panic: every held note off
+    case 4: { const int f = (int)v; if (f != midi.focus && midi.chanMode == 0 && midi.focus >= 1 && midi.focus <= kNumSlots) MidiAllOff(midi.focus); midi.focus = f; break; }
+    }
+}
+API float fl_midi_get(int key)
+{
+    switch (key)
+    {
+    case 0: return midi.on; case 1: return midi.sync; case 2: return (float)midi.chanMode; case 4: return (float)midi.focus;
+    case 5: return (float)midi.lastNote; case 6: return (float)midi.count; case 7: return midi.running;
+    case 8: return midi.bpm; case 9: return midi.blockAt - midi.lastPulse < (long long)(sampleRate / 2) ? 1.f : 0.f;
+    }
+    return 0.f;
+}
+
 API void fl_render_begin()
 {
     for (int i = 0; i < kBlock; ++i) outL[i] = outR[i] = 0.f;
-    clk.toNext -= kBlock;
-    if (clk.toNext <= 0.0)
+    midi.blockAt += kBlock;
+    bool advance = false;
+    if (midi.sync)                          // MIDI clock: a 16th each 6 pulses (its swing is the clock's own)
+    {
+        if (midi.pending > 0) { midi.pending--; advance = true; }
+        clk.toNext = 0.0;
+    }
+    else
+    {
+        clk.toNext -= kBlock;
+        advance = clk.toNext <= 0.0;
+    }
+    if (advance)
     {
         if (clk.step >= 16) { clk.step = 0; ++clk.bar; }
         ++clk.step;
-        clk.toNext += sampleRate * 60.0 / clk.bpm / 4.0 * (clk.step & 1 ? 1.0 + clk.swing : 1.0 - clk.swing);
+        if (!midi.sync) clk.toNext += sampleRate * 60.0 / clk.bpm / 4.0 * (clk.step & 1 ? 1.0 + clk.swing : 1.0 - clk.swing);
     }
     rTick = false; rLane = false;
     // each new 16th triggers the wave lane and the sampler

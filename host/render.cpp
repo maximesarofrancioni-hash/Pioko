@@ -54,6 +54,51 @@ static void RenderMC()
     g_mk.store(fl_render_last());
 }
 
+// MIDITEST=n: a scripted MIDI byte stream at set times, the checks printed at the end
+static int s_midiNext = 0;
+static void MidiBytes(std::initializer_list<int> b) { for (int x : b) fl_midi_byte(x); }
+static void MidiTestTick(int test, double t, int sr)
+{
+    struct Ev { double t; int b[3]; int n; };
+    static const Ev kNotes[] = {      // 1: track 1 (osc440): a held note, released; track 6 (bass) mono legato; drums GM
+        {0.10, {0x90, 57, 100}, 3}, {0.60, {0x80, 57, 0}, 3},
+        {1.20, {0xb0, 74, 30}, 3},                                  // cutoff down on the edited track
+        {1.50, {0xc0, 1, 0}, 2},                                     // pattern B at the next bar
+    };
+    if (test == 1)
+    {
+        for (; s_midiNext < (int)(sizeof kNotes / sizeof *kNotes) && kNotes[s_midiNext].t <= t; s_midiNext++)
+            for (int i = 0; i < kNotes[s_midiNext].n; i++) fl_midi_byte(kNotes[s_midiNext].b[i]);
+        return;
+    }
+    if (test == 2)                    // the bass on track 6: 40 held, 47 over it, 47 up (back to 40), 40 up
+    {
+        static int k = 0;
+        const double T[] = {0.1, 0.5, 0.9, 1.3};
+        if (k < 4 && t >= T[k])
+        {
+            if (k == 0) MidiBytes({0x90, 40, 110}); else if (k == 1) MidiBytes({0x90, 47, 110});
+            else if (k == 2) MidiBytes({0x80, 47, 0}); else MidiBytes({0x90, 40, 0});   // (a note on at 0 is a note off)
+            k++;
+        }
+        return;
+    }
+    if (test == 3)                    // MIDI clock at 100 BPM from 0.5 s, Start; Stop at 3 s, Continue at 4 s
+    {
+        static double next = 0.5; static bool started = false, stopped = false, cont = false;
+        if (t >= 3.0 && !stopped) { MidiBytes({0xfc}); stopped = true; }
+        if (t >= 4.0 && !cont) { MidiBytes({0xfb}); cont = true; }
+        while (t >= next) { if (!started) { MidiBytes({0xfa}); started = true; } MidiBytes({0xf8}); next += 60.0 / (100.0 * 24.0); }
+        return;
+    }
+    if (test == 4)                    // running status, a clock byte inside a message, a sysex in between: drums on track 3
+    {
+        static int k = 0;
+        if (k == 0 && t >= 0.1) { MidiBytes({0x99, 36, 120, 42, 0xf8, 90, 0xf0, 1, 2, 3, 0xf7, 0x99, 38, 100}); k = 1; }
+        return;
+    }
+}
+
 int main(int argc, char **argv)
 {
     const char *path = argc > 1 ? argv[1] : "pyoko.wav";
@@ -124,6 +169,21 @@ int main(int argc, char **argv)
     if (getenv("OSC2OFF")) { fl_wave_sel(1); fl_wave_cfg(4, 1.f); fl_wave_sel(0); }
     if (getenv("BASSOPEN")) { fl_trk_set(6, 12, 135.f); fl_trk_set(6, 14, 0.f); fl_trk_set(6, 18, 0.f); }
     const bool noteTest = getenv("NOTETEST") != nullptr;
+    const int midiTest = getenv("MIDITEST") ? atoi(getenv("MIDITEST")) : 0;
+    if (midiTest == 2 || midiTest == 4) { fl_midi_set(4, midiTest == 2 ? 6.f : 3.f); fl_trk_set(midiTest == 2 ? 6 : 3, 0, 1.f); }   // the edited track, on
+    if (midiTest == 3) { fl_midi_set(1, 1.f); }
+    if (midiTest && midiTest != 3)    // the tracks' own sequencers quiet: only the MIDI notes play
+    {
+        for (int l = 0; l < 2; ++l) { fl_wave_sel(l); fl_wave_cfg(0, 0.f); fl_wave_euclid(16, 0, 0); }
+        fl_wave_sel(0);
+        for (int t : {3, 6, 9, 10}) fl_trk_set(t, 2, 0.f);
+        for (int t : {6, 10}) fl_trk_set(t, 31, 0.f);
+        fl_trk_set(7, 2, 0.f); fl_trk_set(7, 59, 0.f);
+        for (int m = 0; m < 2; ++m) { fl_drum_sel(m); for (int v = 0; v < 4; ++v) fl_drum_set(v, 8, 0.f); fl_smp_sel(m); fl_smp_set(12, 0.f); fl_smp_set(20, 0.f); }
+        fl_drum_sel(0); fl_smp_sel(0);
+        for (int s = 1; s <= 8; ++s) fl_seq_set(s, 0, 0.f);
+        fl_mod_set(3, 0, 0.f);
+    }
     if (noteTest)
     {
         for (int w = 0; w < 2; ++w) { fl_wave_sel(w); fl_wave_cfg(4, 1.f); }
@@ -200,6 +260,7 @@ int main(int argc, char **argv)
             long k = n / (long)(0.5 * sr);
             if (k < 10) fl_smp_note(N[k], k < 8 ? 0.4f : 0.9f);
         }
+        if (midiTest) MidiTestTick(midiTest, (double)n / sr, sr);
         if (mc) RenderMC(); else fl_render();
         const float *l = fl_left(), *r = fl_right();
         for (int i = 0; i < FL_BLOCK; ++i)
@@ -214,6 +275,11 @@ int main(int argc, char **argv)
     g_quit.store(true);
     for (std::thread &t : workers) t.join();
     double el = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+    if (midiTest)
+        for (int s = 1; s <= 8; ++s) printf("  slot %d: inst %g level %g, on %g\n", s, fl_slot_get(s, 1), fl_slot_get(s, 2), s == 3 ? fl_trk_get(3, 0) : s == 6 ? fl_trk_get(6, 0) : -1.f);
+    if (midiTest)
+        printf("midi: %g messages, last note %g, clock %g BPM (song %g BPM), bar %d step %d, pattern %g, osc A cutoff %g, edited track %g\n",
+               fl_midi_get(6), fl_midi_get(5), fl_midi_get(8), fl_get(4), fl_bar(), fl_step(), fl_pat_get(0), (fl_wave_sel(0), fl_wave_get(2)), fl_midi_get(4));
     printf("rendered %.1f s in %.2f s (%.1fx realtime), peak %.3f, rms %.4f, non-finite %ld\n",
            frames / (double)sr, el, frames / (double)sr / el, peak, std::sqrt(sum / frames), nonFinite);
 

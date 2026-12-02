@@ -201,6 +201,12 @@ dialog#settings h3{margin:14px 0 4px;font:700 15px/1 "Barlow Condensed",sans-ser
   <div class="srow"><label class="legend" for="s-vol">Volume</label><div class="vol"><input type="range" id="s-vol" min="-40" max="6" step="1"><output id="s-volv" for="s-vol"></output></div></div>
   <div class="srow"><span class="legend">Latency</span><span class="seg" id="s-lat"><button data-v="interactive">Low</button><button data-v="balanced">Balanced</button><button data-v="playback">High</button></span></div>
   <p class="note" id="s-latn" hidden>New latency applies after reloading the page.</p>
+  <h3>MIDI in</h3>
+  <div class="srow"><span class="legend">Device</span><button id="s-midi">Connect</button></div>
+  <p class="note" id="s-midist" aria-live="polite"></p>
+  <div class="srow"><span class="legend">Notes</span><span class="seg" id="s-mch"><button data-v="0" class="on">Edited track</button><button data-v="1">Channel = track</button></span></div>
+  <div class="srow"><span class="legend">Clock</span><span class="seg" id="s-mclk"><button data-v="0" class="on">Own tempo</button><button data-v="1">MIDI clock</button></span></div>
+  <p class="note">Notes hold until released. CC 74 cutoff, 71 resonance, 7 level, 10 pan, 91–93 sends A–C, 1 LFO 1 depth. Program change 0–3 picks pattern A–D. Drums take GM notes (36 kick, 38 snare, 42 / 46 hats); the sampler in Keys mode plays the note, else C2 is its first slice. MIDI clock brings Start, Stop and Continue too.</p>
   <h3>Display</h3>
   <div class="srow"><label class="legend" for="s-dth">Screen</label><select id="s-dth"></select></div>
   <div class="srow"><label class="legend" for="s-pal">Plate</label><select id="s-pal"><option value="alu">Aluminium</option><option value="sand">Sand</option><option value="sage">Sage</option><option value="indigo">Indigo</option><option value="rose">Rose</option></select></div>
@@ -491,6 +497,8 @@ class FL extends AudioWorkletProcessor{
   else if(d.t==='patcopy'){e.fl_pat_copy(d.a,d.b);this.allSteps()}
   else if(d.t==='patclear'){e.fl_pat_clear(d.p);this.allSteps()}
   else if(d.t==='lockget')this.port.postMessage({t:'lockval',s:d.s,i:d.i,j:d.j,code:d.code,v:e.fl_lock_get(d.s,d.code)});
+  else if(d.t==='midi'){for(const x of d.b)e.fl_midi_byte(x)}
+  else if(d.t==='midiset')e.fl_midi_set(d.k,d.v);
   else if(d.t==='psave'){
    const m=new Uint8Array(e.memory.buffer);
    d.names.forEach((s,i)=>{const p=e.fl_proj_name(i);for(let j=0;j<32;j++)m[p+j]=j<31&&j<s.length?s.charCodeAt(j)&127:0});
@@ -547,6 +555,7 @@ class FL extends AudioWorkletProcessor{
    this.v.process(this.iL,this.iR,this.oL,this.oR,nn);
    const k=c.gout/8388608;for(let i=0;i<nn;i++){l[i]=this.oL[i]*k;if(r)r[i]=this.oR[i]*k}
    if(this.n%12===0)this.port.postMessage({t:'gr',g:this.v.takeMinGain()});
+   if(this.n%96===0&&this.e.fl_midi_get(1)>.5)this.port.postMessage({t:'midist',bpm:this.e.fl_midi_get(8),on:this.e.fl_midi_get(9),run:this.e.fl_midi_get(7)});
   }
   if(this.n%8===4){const e=this.e;
    e.fl_smp_sel(1);const si=Array.from(new Float32Array(e.memory.buffer,e.fl_smp_info(),28));
@@ -1424,7 +1433,7 @@ function slotLabels(){$('track').innerHTML=SLOT.slice(1).map((S,i)=>`<button dat
 function machRow(){const S=SLOT[curSlot];$('mach').querySelectorAll('button').forEach(b=>{const k=+b.dataset.v,n=[1,2,3,4,5,6,7,8,9,10].filter(i=>KIND[i]===k).length,
   used=SLOT.filter((x,i)=>x&&i!==curSlot&&x.kind===k).length;b.classList.toggle('on',k===S.kind);b.disabled=k!==S.kind&&used>=n;
   b.title=b.disabled?'In use: tracks '+SLOT.map((x,i)=>x&&x.kind===k?i:0).filter(Boolean).join(' and '):''})}
-function selSlot(s){if(s!==curSlot){stSel=0;stPage=0}curSlot=s;machRow();if(curSec==='lfo'&&typeof lfoRender==='function')setTimeout(lfoRender);setTrack(SLOT[s].inst);if(typeof tfxRender==='function')tfxRender()}
+function selSlot(s){if(s!==curSlot){stSel=0;stPage=0}curSlot=s;send({t:'midiset',k:4,v:s});machRow();if(curSec==='lfo'&&typeof lfoRender==='function')setTimeout(lfoRender);setTrack(SLOT[s].inst);if(typeof tfxRender==='function')tfxRender()}
 function applySlots(A){A.forEach((a,i)=>{const S=SLOT[i+1];S.kind=a[0];S.inst=a[1];S.level=a[2];S.pan=a[3];S.send=[a[4],a[5],a[15]];S.out=a[14];
   S.ins[0].type=a[6];S.ins[0].p=[a[7],a[8],a[9]];S.ins[1].type=a[10];S.ins[1].p=[a[11],a[12],a[13]]});slotLabels();machRow()}
 $('mach').addEventListener('click',e=>{const b=e.target.closest('button');if(b&&!b.disabled&&+b.dataset.v!==SLOT[curSlot].kind)send({t:'slot',s:curSlot,k:0,v:+b.dataset.v})});
@@ -1762,6 +1771,23 @@ function applySnap(S,sceneI){
  const w2=S.w2,c2=S.wc2;Object.assign(T5,{on:c2[4]<.5?1:0,seq:c2[0]===4?1:c2[0]===3?2:0,style:c2[0]<3?c2[0]:T5.style,oct:c2[1],gate:c2[2],vol:Math.round(c2[3]*2)/2,steps:c2[6],hits:c2[7],rot:c2[8],pre:S.wp2,
   vcf:{m:[w2[20],w2[21]],cut:[w2[2],w2[7]],res:[w2[3],w2[8]],par:w2[12]>.5?1:0,drive:w2[9],env:[w2[6],w2[11]]}});
  selSlot(curSlot);txRender();buildPanel(curSec);scrWave();scrFilter();scrSAmp();scrMods();scrVinyl();scrFx();txScreens()}
+// ---- MIDI in (Web MIDI): every input's bytes to the engine (core/engine.cpp, fl_midi_byte), which plays the notes on
+// the track being edited (or channel n on track n), takes the CCs and program changes, and can follow MIDI clock
+const MIDI={acc:null,ch:0,clk:0};
+function midiStatus(t){$('s-midist').textContent=t}
+function midiHook(){const ins=[...MIDI.acc.inputs.values()];
+ ins.forEach(i=>{i.onmidimessage=m=>{if(started&&m.data&&m.data.length)send({t:'midi',b:Array.from(m.data)})}});
+ midiStatus(ins.length?ins.map(i=>i.name).join(', '):'No MIDI inputs: plug one in');$('s-midi').textContent=ins.length?'Connected':'Connect'}
+$('s-midi').addEventListener('click',async()=>{
+ if(!navigator.requestMIDIAccess){midiStatus('This browser has no Web MIDI (Chrome and Edge do)');return}
+ try{MIDI.acc=await navigator.requestMIDIAccess();MIDI.acc.onstatechange=midiHook;midiHook();if(!started)midiStatus($('s-midist').textContent+' · press Play to hear it')}
+ catch(e){midiStatus(e&&e.name==='SecurityError'||e&&e.name==='NotAllowedError'?'MIDI is not allowed on this page here: open it in its own tab':'MIDI unavailable ('+(e&&e.name||e)+')')}});
+$('s-mch').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;MIDI.ch=+b.dataset.v;segOn('s-mch',MIDI.ch);send({t:'midiset',k:2,v:MIDI.ch})});
+$('s-mclk').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;MIDI.clk=+b.dataset.v;segOn('s-mclk',MIDI.clk);send({t:'midiset',k:1,v:MIDI.clk});
+ if(!MIDI.clk)setTempo(bpm);else $('tempo').textContent='MIDI clock'});
+function midiClockShow(d){if(!MIDI.clk)return;$('tempo').textContent=d.on?Math.round(d.bpm)+' BPM · MIDI':'waiting for clock';
+ if(MIDI.acc)midiStatus([...MIDI.acc.inputs.values()].map(i=>i.name).join(', ')+(d.on?(d.run?' · clock running':' · stopped'):' · no clock'))}
+
 // ---- projects (core/project.h): everything in one .pyk file - the page downloads it, opens it, or takes one dropped
 let pendingProj=null;
 const projSafe=s=>(s||'').replace(/[^\x20-\x7e]/g,'').slice(0,31);
@@ -1838,6 +1864,7 @@ async function start(){
   else if(d.t==='pat')patShow(d.P)
   else if(d.t==='snap'){applySnap(d.S,d.scene);if(d.proj)projLoaded(d.proj)}
   else if(d.t==='pfile')projDownload(d.parts,d.name);
+  else if(d.t==='midist')midiClockShow(d);
   else if(d.t==='slots')slotsBack(d.S,d.s,d.want);
   else if(d.t==='err')$('msg').textContent='Engine failed to load: '+d.m};
  const bin=atob(WASM_GZ),gz=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)gz[i]=bin.charCodeAt(i);
@@ -1845,6 +1872,7 @@ async function start(){
  node.port.postMessage({t:'init',wasm},[wasm]);
  send({t:'set',id:4,v:bpm});send({t:'set',id:7,v:(swing-50)/50});sendVinyl();sendSmpAll();sendWaveAll();sendModsAll();txSendAll();
  send({t:'scene',i:pendingScene});pendingScene=-1;
+ send({t:'midiset',k:4,v:curSlot});send({t:'midiset',k:2,v:MIDI.ch});send({t:'midiset',k:1,v:MIDI.clk});
  if(pendingProj){send({t:'pload',buf:pendingProj.buf,file:pendingProj.file},[pendingProj.buf]);pendingProj=null}
  started=true;
 }

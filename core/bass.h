@@ -22,6 +22,7 @@ public:
 	void Tick (int step, int bar, double samplesPer16th);	// its lane, on the song's chords
 	void Play (int step, int bar, double samplesPer16th, float vel, int transpose, float gateMul);	// one hit of its pattern
 	void Note (int note, float vel, double gateSamples);	// from outside
+	void Release (void) { if (m_gateLeft > 1e-9) m_gateLeft = 1e-9; }	// the gate ends now (MIDI note off)
 	void Render (float *out, int n);			// adds n frames
 	unsigned Triggers (void) const { return m_trigs; }
 	bool Sounding (void) const { return m_env > 1e-4f || m_gateLeft > 0.0; }

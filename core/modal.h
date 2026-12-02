@@ -37,6 +37,7 @@ public:
 	int CurrentNote (void) const { return m_noteInt; }
 	bool Awake (void) const { return m_awake; }	// rendered this block (a note held or its tail)
 	bool Gate (void) const { return m_gateLeft > 0.0; }	// a note held (the exciter plays: bowed, blown)
+	void Release (void) { m_gateLeft = 0.0; }		// the gate ends now (MIDI note off)
 	float Exciter (void) const;			// Elements' meters, 0..1
 	float Resonator (void) const;
 

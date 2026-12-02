@@ -45,6 +45,8 @@ CKernel::CKernel (void)
 	m_CPUThrottle (CPUSpeedMaximum),
 	m_Logger (m_Options.GetLogLevel (), &m_Timer),
 	m_EMMC (&m_Interrupt, &m_Timer, &m_ActLED),
+	m_USBHCI (&m_Interrupt, &m_Timer, TRUE),	// plug and play: MIDI devices come and go
+	m_bUSB (FALSE),
 	m_bSD (FALSE),
 	m_nProject (1),
 	m_nSample (-1),
@@ -100,6 +102,8 @@ boolean CKernel::Initialize (void)
 		m_bSD = m_EMMC.Initialize () && f_mount (&m_FileSystem, "SD:", 1) == FR_OK;
 		m_Logger.Write (FromKernel, m_bSD ? LogNotice : LogWarning, m_bSD ? "SD card mounted: projects in SD:/pyoko"
 				: "No SD card mounted: projects cannot be saved");
+		m_bUSB = m_USBHCI.Initialize ();
+		if (!m_bUSB) m_Logger.Write (FromKernel, LogWarning, "No USB: MIDI keyboards cannot be used");
 	}
 	return bOK;
 }
@@ -132,8 +136,51 @@ void CPyokoCores::Run (unsigned nCore)
 	}
 }
 
+// ---- MIDI in from USB: the driver calls MIDIPacket from an interrupt, which only queues the bytes; each block takes
+// them (core/engine.cpp's fl_midi_byte) before it renders, so a note lands within a block of its arrival
+static volatile u8 s_MidiQ[2048];
+static volatile unsigned s_nMidiIn = 0, s_nMidiOut = 0;
+static CUSBMIDIDevice *s_pMIDI = 0;
+static volatile boolean s_bMidiPanic = FALSE;		// a device went away: its held notes off, at the next block
+
+void CKernel::MIDIPacket (unsigned nCable, u8 *pPacket, unsigned nLength)
+{
+	for (unsigned i = 0; i < nLength; i++)
+	{
+		const unsigned n = s_nMidiIn;
+		if (n - s_nMidiOut >= sizeof s_MidiQ) return;	// full: dropped
+		s_MidiQ[n % sizeof s_MidiQ] = pPacket[i];
+		asm volatile ("dmb ish" ::: "memory");
+		s_nMidiIn = n + 1;
+	}
+}
+
+void CKernel::MIDIRemoved (CDevice *pDevice, void *pContext)
+{
+	if ((CDevice *) s_pMIDI == pDevice) s_pMIDI = 0;
+	s_bMidiPanic = TRUE;
+}
+
+void CKernel::PollMIDI (void)
+{
+	if (!m_bUSB || !m_USBHCI.UpdatePlugAndPlay () || s_pMIDI) return;
+	s_pMIDI = (CUSBMIDIDevice *) CDeviceNameService::Get ()->GetDevice ("umidi1", FALSE);
+	if (!s_pMIDI) return;
+	s_pMIDI->RegisterRemovedHandler (MIDIRemoved);
+	s_pMIDI->RegisterPacketHandler (MIDIPacket);
+	m_Logger.Write (FromKernel, LogNotice, "USB MIDI device: notes play %s%s", fl_midi_get (2) > 0.5f ? "track n on channel n" : "the track being edited",
+			fl_midi_get (1) > 0.5f ? ", following its clock" : "");
+}
+
 void CKernel::Render (void)
 {
+	if (s_bMidiPanic) { s_bMidiPanic = FALSE; fl_midi_set (5, 1.f); }
+	while (s_nMidiOut != s_nMidiIn)
+	{
+		asm volatile ("dmb ish" ::: "memory");
+		fl_midi_byte (s_MidiQ[s_nMidiOut % sizeof s_MidiQ]);
+		s_nMidiOut = s_nMidiOut + 1;
+	}
 	if (!s_bCores) { fl_render (); return; }
 	fl_render_begin ();
 	const unsigned n = s_nBlock + 1;
@@ -217,6 +264,8 @@ TShutdownMode CKernel::Run (void)
 		}
 
 		// UART keys (polled; the logger also uses this UART for output)
+		PollMIDI ();
+
 		char Buf[8];
 		int n = m_Serial.Read (Buf, sizeof Buf);
 		for (int i = 0; i < n; i++)
@@ -728,6 +777,14 @@ void CKernel::HandleKey (char c)
 		m_nFxTarget = (m_nFxTarget + 1) % 3;
 		nShow = ScreenTFx;
 		break;
+	case 'W':			// MIDI: follow its clock (Start / Stop / Continue too) or not
+		fl_midi_set (1, fl_midi_get (1) > 0.5f ? 0.f : 1.f);
+		m_Logger.Write (FromKernel, LogNotice, "MIDI clock: %s", fl_midi_get (1) > 0.5f ? "followed (the tempo comes from it)" : "ignored (own tempo)");
+		return;
+	case 'Q':			// MIDI channels: any plays the track being edited, or channel n plays track n
+		fl_midi_set (2, fl_midi_get (2) > 0.5f ? 0.f : 1.f);
+		m_Logger.Write (FromKernel, LogNotice, "MIDI notes: %s", fl_midi_get (2) > 0.5f ? "channel n plays track n" : "any channel plays the track being edited");
+		return;
 	case '$':			// projects: the next slot (1..8), ! save to it, @ load it
 		m_nProject = m_nProject % 8 + 1;
 		if (m_bSD)
@@ -1097,7 +1154,7 @@ void CKernel::PrintHelp (void)
 	m_Logger.Write (FromKernel, LogNotice,
 		"Keys: space play/pause, l/L scene -/+, t/T tempo, s/S swing, c chords, 1-8 edit track, M its machine, Tab screen, i status, ? help");
 	m_Logger.Write (FromKernel, LogNotice,
-		"Projects (SD:/pyoko): $ next slot 1-8, ! save to it, @ load it | Samples (SD:/samples, WAV): %% / ^ next / previous, & load into the track's sampler");
+		"MIDI (USB): W follow its clock, Q channels (edited track / channel n = track n) | Projects (SD:/pyoko): $ next slot 1-8, ! save to it, @ load it | Samples (SD:/samples, WAV): %% / ^ next / previous, & load into the track's sampler");
 	m_Logger.Write (FromKernel, LogNotice,
 		"Track: m on/off, q sequencer (Euclid/Marbles/shift), z/x hits, ,/. steps, v/b rotate, [ ] { } filter models, "
 		"f/F g/G cutoffs, e/E r/R resonances, p series/parallel");
@@ -1128,6 +1185,7 @@ void CKernel::SelectSlot (int nSlot)
 	const int inst = (int) fl_slot_get (m_nSlot, 1);
 	m_nTrack = inst > 0 ? inst - 1 : 0;
 	fl_drum_sel (m_nTrack == 8 ? 1 : 0);	// the fl_drum_* keys and screens: this track's drum machine
+	fl_midi_set (4, (float) m_nSlot);	// MIDI notes play the track being edited
 }
 
 // the track FX: '/' steps through the controls, '<' '>' change the one in focus; I / K the inserts' types

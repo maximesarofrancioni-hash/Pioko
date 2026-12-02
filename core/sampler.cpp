@@ -221,10 +221,17 @@ void Sampler::Note(int note, float vel, double gateSamples)
     v.choke = 1.f; v.chokeStep = 0.f;
     v.vel = vel;
     v.hold = gateSamples > 0.0 ? gateSamples : -1.0;
+    v.note = note;
     v.age = ++m_clock;
     v.active = true;
     m_lastSlice = z; m_lastNote = note;
     m_trigs++;
+}
+
+void Sampler::Release(int note)
+{
+    for (Voice &v : m_v)
+        if (v.active && v.note == note && v.hold > 0.0) v.hold = 0.0;
 }
 
 void Sampler::Trigger(int slice)
@@ -269,7 +276,7 @@ void Sampler::Trigger(int slice)
     v.dec = decayMs > 0.f ? expf(logf(0.001f) / (decayMs * 0.001f * m_sr)) : 1.f;   // -60 dB after decayMs
     v.choke = 1.f; v.chokeStep = 0.f;
     v.vel = trigVel;
-    v.hold = -1.0;
+    v.hold = -1.0; v.note = -1;
     v.age = ++m_clock;
     v.active = true;
     m_lastSlice = slice;
