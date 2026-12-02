@@ -187,6 +187,8 @@ $          projects: the next slot (1-8)
 @          load the project in that slot
 % / ^      samples: the next / previous WAV in SD:/samples
 &          load it into the track's sampler (tracks with a sampler)
+W          MIDI: follow a USB MIDI device's clock (and Start / Stop / Continue) or keep the own tempo
+Q          MIDI notes: any channel plays the track being edited / channel n plays track n
 
 track FX (the TRACK FX screen)
 I / K      insert 1 / 2: off > drive > bit crusher > filter > chorus > compressor
@@ -305,6 +307,20 @@ mono, any rate resampled to 44.1 kHz with 4-point Hermite and, from higher rates
 first). It streams from the card in 64 KB pieces straight into the sampler's memory, so a file can be as long as
 that memory; a 44.1 kHz file comes in sample for sample. A file it cannot read leaves the sample playing as it was.
 The sample's name (the file's) is kept in the project.
+
+### MIDI in
+
+The engine reads MIDI bytes (`fl_midi_byte`): on the Pi from a USB MIDI keyboard or controller (plugged in any time),
+on the page from Web MIDI (Settings: Connect; Chrome and Edge). Notes play the track being edited, or channel n plays
+track n, and hold until their note off: osc440 polyphonic, the bass and the modal voice mono with last-note priority
+(release the top key of two and it goes back to the one still held, legato), the drums on GM notes (36 kick, 38 / 40
+snare, 42 / 44 closed hat, 46 open hat), the sampler in Keys mode on the note or else from C2 up its slices, Beads a
+new seed. CCs move the track's controls as a knob does (an LFO on one follows it): 74 cutoff and 71 resonance (the
+modal voice: brightness and damping), 7 level, 10 pan, 91 / 92 / 93 sends A / B / C, 1 LFO 1 depth, 120 / 123 all
+notes off. Program changes 0-3 pick patterns A-D (from the next bar). MIDI clock can drive the song: a 16th each 6
+pulses, the tempo measured over a beat (for the delay, the LFOs, the gates), Start from the top, Stop, Continue, song
+position. On the Pi the USB driver queues the bytes and each 32-frame block takes them, so a note lands within
+0.7 ms of its arrival.
 
 ### Projects
 
