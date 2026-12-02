@@ -247,7 +247,7 @@ dialog#settings h3{margin:14px 0 4px;font:700 15px/1 "Barlow Condensed",sans-ser
  <section class="sec" id="s-seq" hidden>
   <div class="vrow"><span class="legend">Scene</span><span class="seg" id="scenes"></span></div>
   <div class="vrow"><span class="legend">Project</span><input type="text" id="pname" value="My project" maxlength="31" aria-label="Project name" spellcheck="false">
-   <button id="psave">Save…</button><button id="popen">Open…</button><input type="file" id="pfile" accept=".pyk" hidden><span class="legend" id="pmsg" aria-live="polite"></span></div>
+   <button id="psave">Save…</button><button id="popen">Open…</button><input type="file" id="pfile" accept=".pyk,.zip" hidden><span class="legend" id="pmsg" aria-live="polite"></span></div>
   <div class="vrow"><span class="legend">Chords</span><select id="wprog" aria-label="Chord progression"></select></div>
   <div class="vrow"><span class="legend">Pattern</span><span class="seg" id="pats"><button data-v="0" class="on">A</button><button data-v="1">B</button><button data-v="2">C</button><button data-v="3">D</button></span>
    <button id="pchain" aria-pressed="false">Chain</button><span class="seg" id="pchainv" aria-label="The chain: click a place to change it"></span>
@@ -1180,7 +1180,7 @@ function jsOverview(a,cols){let pk=1e-6;for(const x of a)pk=Math.max(pk,Math.abs
  for(let c=0;c<cols;c++){let m=0;for(let i=Math.floor(a.length*c/cols);i<Math.floor(a.length*(c+1)/cols);i++)m=Math.max(m,Math.abs(a[i]));o.push(Math.round(m/pk*255))}return o}
 // drop a file anywhere on the sampler page (or the display)
 document.addEventListener('dragover',e=>{if([...(e.dataTransfer.items||[])].some(i=>i.kind==='file'))e.preventDefault()});
-document.addEventListener('drop',e=>{const f=e.dataTransfer.files[0];if(f&&/\.pyk$/i.test(f.name)){e.preventDefault();e.stopPropagation();projOpen(f)}},true);
+document.addEventListener('drop',e=>{const f=e.dataTransfer.files[0];if(f&&/\.(pyk|zip)$/i.test(f.name)){e.preventDefault();e.stopPropagation();projOpen(f)}},true);
 ['s-sampler','scr'].forEach(id=>{const el=$(id);
  el.addEventListener('dragover',e=>{e.preventDefault();$('s-sampler').classList.add('drag')});
  el.addEventListener('dragleave',()=>$('s-sampler').classList.remove('drag'));
@@ -1767,12 +1767,31 @@ let pendingProj=null;
 const projSafe=s=>(s||'').replace(/[^\x20-\x7e]/g,'').slice(0,31);
 $('psave').addEventListener('click',()=>{if(!started){$('pmsg').textContent='Press Play first: the project is what the engine holds.';return}
  $('pmsg').textContent='Saving…';send({t:'psave',names:[projSafe($('pname').value)||'Pyoko',projSafe(ss.name),projSafe(TX[4].name)]})});
-function projDownload(parts,name){const blob=new Blob(parts,{type:'application/octet-stream'}),a=document.createElement('a');
- a.href=URL.createObjectURL(blob);a.download=(name||'pyoko').replace(/[\\/:*?"<>|]+/g,'_')+'.pyk';document.body.appendChild(a);a.click();a.remove();
- setTimeout(()=>URL.revokeObjectURL(a.href),4000);$('pmsg').textContent='Saved '+a.download+' ('+(blob.size/1048576).toFixed(1)+' MB)'}
+// inside claude.ai the page cannot download by itself: the viewer's downloads capability saves it, and takes .zip but
+// not .pyk, so there the project goes in a zip (stored, as is); Open takes either
+const dlCap=window.claude&&window.claude.use?window.claude.use('downloads').catch(()=>null):Promise.resolve(null);
+const CRC=(()=>{const t=new Uint32Array(256);for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=c&1?0xedb88320^(c>>>1):c>>>1;t[n]=c>>>0}return t})();
+function zipOne(fname,bytes){let c=0xffffffff;for(let i=0;i<bytes.length;i++)c=CRC[(c^bytes[i])&255]^(c>>>8);c=(c^0xffffffff)>>>0;
+ const nm=new TextEncoder().encode(fname),n=bytes.length,L=new DataView(new ArrayBuffer(30)),C=new DataView(new ArrayBuffer(46)),E=new DataView(new ArrayBuffer(22));
+ [[0,0x04034b50,4],[4,20,2],[8,0,2],[14,c,4],[18,n,4],[22,n,4],[26,nm.length,2]].forEach(([o,v,s])=>s===4?L.setUint32(o,v,true):L.setUint16(o,v,true));
+ [[0,0x02014b50,4],[4,20,2],[6,20,2],[16,c,4],[20,n,4],[24,n,4],[28,nm.length,2]].forEach(([o,v,s])=>s===4?C.setUint32(o,v,true):C.setUint16(o,v,true));
+ const off=30+nm.length+n;[[0,0x06054b50,4],[8,1,2],[10,1,2],[12,46+nm.length,4],[16,off,4]].forEach(([o,v,s])=>s===4?E.setUint32(o,v,true):E.setUint16(o,v,true));
+ return new Blob([L,nm,bytes,C,nm,E])}
+function unzipOne(u8){const v=new DataView(u8.buffer,u8.byteOffset,u8.byteLength);
+ if(v.getUint32(0,true)!==0x04034b50||v.getUint16(8,true)!==0)return null;   // a zip, its first file stored
+ const n=v.getUint32(18,true),o=30+v.getUint16(26,true)+v.getUint16(28,true);return u8.subarray(o,o+n)}
+async function projDownload(parts,name){const base=(name||'pyoko').replace(/[\\/:*?"<>|]+/g,'_'),blob=new Blob(parts,{type:'application/octet-stream'});
+ const MB=b=>(b.size/1048576).toFixed(1)+' MB',dl=await dlCap;
+ if(dl){$('pmsg').textContent='Saving '+base+'.zip…';
+  try{const z=zipOne(base+'.pyk',new Uint8Array(await blob.arrayBuffer()));await dl.save({filename:base+'.zip',data:z});$('pmsg').textContent='Saved '+base+'.zip ('+MB(z)+', the project inside)'}
+  catch(e){$('pmsg').textContent=e&&e.code==='declined'?'Not saved':'Could not save here'+(e&&e.code?' ('+e.code+')':'')}
+  return}
+ const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=base+'.pyk';document.body.appendChild(a);a.click();a.remove();
+ setTimeout(()=>URL.revokeObjectURL(a.href),4000);$('pmsg').textContent='Saved '+a.download+' ('+MB(blob)+')'}
 $('popen').addEventListener('click',()=>$('pfile').click());
 $('pfile').addEventListener('change',()=>{const f=$('pfile').files[0];if(f)projOpen(f);$('pfile').value=''});
-async function projOpen(f){$('pmsg').textContent='Opening '+f.name+'…';const buf=await f.arrayBuffer();
+async function projOpen(f){$('pmsg').textContent='Opening '+f.name+'…';let buf=await f.arrayBuffer();
+ if(/\.zip$/i.test(f.name)){const inner=unzipOne(new Uint8Array(buf));if(!inner){$('pmsg').textContent=f.name+' has no Pyoko project in it';return}buf=inner.slice().buffer}
  if(!started){pendingProj={buf,file:f.name};$('play').click();return}send({t:'pload',buf,file:f.name})}
 function projLoaded(P){
  if(!P.ok){$('pmsg').textContent=(P.file||'That file')+' is not a Pyoko project';return}
