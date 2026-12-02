@@ -13,6 +13,7 @@ OBJS	= main.o kernel.o $(ENGINE_OBJS)
 LIBS	= $(CIRCLEHOME)/lib/sound/libsound.a \
 	  $(CIRCLEHOME)/addon/fatfs/libfatfs.a \
 	  $(CIRCLEHOME)/addon/SDCard/libsdcard.a \
+	  $(CIRCLEHOME)/lib/fs/libfs.a \
 	  $(CIRCLEHOME)/lib/libcircle.a
 
 CORE_SRC = engine.cpp scenes.cpp wave_lane.cpp mods/mods.cpp sampler.cpp fx/vinyl.cpp chords.cpp drums.cpp bass.cpp modal.cpp fx/trackfx.cpp stepseq.cpp project.cpp
