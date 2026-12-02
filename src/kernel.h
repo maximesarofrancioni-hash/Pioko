@@ -75,6 +75,9 @@ private:
 	void ProjectSave (void);		// the engine's state as SD:/pyoko/project<n>.pyk (core/project.h)
 	void ProjectLoad (void);
 	void AfterLoad (void);			// a scene's or a project's: the keys' state follows the engine's
+	int ScanSamples (void);			// the WAVs in SD:/samples, sorted: how many
+	void SampleBrowse (int nDir);		// the next / previous one (shown, not loaded)
+	void SampleLoad (void);			// the one shown into the track's sampler
 private:
 	CActLED			m_ActLED;
 	CKernelOptions		m_Options;
@@ -89,6 +92,7 @@ private:
 	FATFS			m_FileSystem;
 	boolean			m_bSD;			// the SD card mounted: projects can be saved and loaded
 	int			m_nProject;		// 1..8: the project slot ! and @ save to and load from
+	int			m_nSample;		// the file % and ^ show, in SD:/samples (-1 none yet)
 	CI2SSoundBaseDevice	m_Sound;
 	CPyokoCores		m_Cores;
 #if PIN_NEXT_PRESET

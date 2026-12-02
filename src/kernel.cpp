@@ -8,6 +8,7 @@
 #include "engine.h"
 #include "scenes.h"
 #include "project.h"
+#include "wavload.h"
 #include "../esp32/pyoko_link.h"
 #include <circle/util.h>
 #include <circle/string.h>
@@ -46,6 +47,7 @@ CKernel::CKernel (void)
 	m_EMMC (&m_Interrupt, &m_Timer, &m_ActLED),
 	m_bSD (FALSE),
 	m_nProject (1),
+	m_nSample (-1),
 	m_Sound (&m_Interrupt, SAMPLE_RATE, CHUNK_SIZE, FALSE, 0, 0,
 		 CI2SSoundBaseDevice::DeviceModeTXOnly),
 #if PIN_NEXT_PRESET
@@ -311,6 +313,119 @@ static void CopyName (char *pDest, const char *pSrc)
 	int i = 0;
 	for (; pSrc && pSrc[i] && i < 31; i++) pDest[i] = pSrc[i];
 	for (; i < 32; i++) pDest[i] = 0;
+}
+
+// ---- samples from the SD card: the WAVs in SD:/samples (any rate, depth and channel count: core/wavload.h)
+enum { kMaxSamples = 256, kNameMax = 72 };
+static char s_Samples[kMaxSamples][kNameMax];
+static int s_nSamples = 0;
+static u8 s_ReadBuf[65536];
+
+static bool IsWav (const char *p)
+{
+	int n = 0;
+	while (p[n]) n++;
+	return n > 4 && p[n - 4] == '.' && (p[n - 3] | 32) == 'w' && (p[n - 2] | 32) == 'a' && (p[n - 1] | 32) == 'v';
+}
+
+int CKernel::ScanSamples (void)
+{
+	s_nSamples = 0;
+	if (!m_bSD) return 0;
+	DIR Dir;
+	FILINFO Info;
+	for (FRESULT r = f_findfirst (&Dir, &Info, "SD:/samples", "*"); r == FR_OK && Info.fname[0]; r = f_findnext (&Dir, &Info))
+	{
+		if ((Info.fattrib & (AM_DIR | AM_HID | AM_SYS)) || Info.fname[0] == '.' || !IsWav (Info.fname)) continue;
+		int n = 0;
+		while (Info.fname[n]) n++;
+		if (n >= kNameMax || s_nSamples >= kMaxSamples) continue;
+		// insert in order, ignoring case
+		int at = s_nSamples;
+		while (at > 0 && strcasecmp (s_Samples[at - 1], Info.fname) > 0) { memcpy (s_Samples[at], s_Samples[at - 1], kNameMax); at--; }
+		memcpy (s_Samples[at], Info.fname, (size_t) n + 1);
+		s_nSamples++;
+	}
+	f_closedir (&Dir);
+	return s_nSamples;
+}
+
+void CKernel::SampleBrowse (int nDir)
+{
+	if (!m_bSD) { m_Logger.Write (FromKernel, LogWarning, "No SD card: no samples"); return; }
+	const char *pWas = m_nSample >= 0 && m_nSample < s_nSamples ? s_Samples[m_nSample] : 0;
+	char Was[kNameMax] = "";
+	if (pWas) memcpy (Was, pWas, kNameMax);
+	if (ScanSamples () == 0)
+	{
+		m_nSample = -1;
+		m_Logger.Write (FromKernel, LogWarning, "No WAV files in SD:/samples");
+		return;
+	}
+	int i = -1;				// where the one shown is now (the card may have changed)
+	for (int k = 0; Was[0] && k < s_nSamples; k++) if (!strcasecmp (s_Samples[k], Was)) { i = k; break; }
+	m_nSample = i < 0 ? (nDir > 0 ? 0 : s_nSamples - 1) : ((i + nDir) % s_nSamples + s_nSamples) % s_nSamples;
+	m_Logger.Write (FromKernel, LogNotice, "Sample %d / %d: %s  (& loads it into the track's sampler)", m_nSample + 1, s_nSamples,
+			s_Samples[m_nSample]);
+}
+
+void CKernel::SampleLoad (void)
+{
+	const int t = m_nTrack;
+	if (t != 1 && t != 3) { m_Logger.Write (FromKernel, LogWarning, "This track does not play a sampler"); return; }
+	if (m_nSample < 0 || m_nSample >= s_nSamples) { m_Logger.Write (FromKernel, LogWarning, "Pick a sample first: %% / ^"); return; }
+	CString Path;
+	Path.Format ("SD:/samples/%s", s_Samples[m_nSample]);
+	FIL File;
+	if (f_open (&File, Path, FA_READ | FA_OPEN_EXISTING) != FR_OK)
+	{
+		m_Logger.Write (FromKernel, LogWarning, "Cannot open %s", (const char *) Path);
+		return;
+	}
+	const int j = t == 3 ? 1 : 0;
+	const unsigned nStart = CTimer::GetClockTicks ();
+	// first its header only (into no memory): a file it cannot read leaves the sample playing as it was
+	UINT nRead = 0;
+	boolean bOK = f_read (&File, s_ReadBuf, sizeof s_ReadBuf, &nRead) == FR_OK;
+	pyoko_wav_begin (0, 0, (float) SAMPLE_RATE);
+	if (bOK && !pyoko_wav_feed (s_ReadBuf, (int) nRead))
+	{
+		f_close (&File);
+		m_Logger.Write (FromKernel, LogWarning, "%s: %s", s_Samples[m_nSample], pyoko_wav_error ());
+		return;
+	}
+	fl_smp_sel (j);
+	fl_smp_loaded (0);			// its voices stop while the memory is written
+	pyoko_wav_begin (fl_smp_ram (), fl_smp_cap (), (float) SAMPLE_RATE);
+	f_lseek (&File, 0);
+	while (bOK)
+	{
+		if (f_read (&File, s_ReadBuf, sizeof s_ReadBuf, &nRead) != FR_OK) { bOK = FALSE; break; }
+		if (nRead == 0 || !pyoko_wav_feed (s_ReadBuf, (int) nRead)) break;
+	}
+	f_close (&File);
+	const int nFrames = pyoko_wav_end ();
+	int nRate, nCh, nBits, nSrc, bCut;
+	pyoko_wav_info (&nRate, &nCh, &nBits, &nSrc, &bCut);
+	if (nFrames > 0)
+	{
+		fl_smp_loaded (nFrames);
+		fl_smp_set (0, 0.f); fl_smp_set (1, 1.f);	// the whole sample
+		// its name: the file's, without .wav
+		int n = 0;
+		for (; s_Samples[m_nSample][n] && n < 31; n++) m_SmpName[j][n] = s_Samples[m_nSample][n];
+		if (n >= 4 && m_SmpName[j][n - 4] == '.') n -= 4;
+		m_SmpName[j][n] = 0;
+		m_pSmpName[j] = m_SmpName[j];
+	}
+	fl_smp_sel (0);
+	if (nFrames > 0)
+		m_Logger.Write (FromKernel, bOK ? LogNotice : LogWarning, "Track %d's sampler: %s, %d Hz %d-bit %s, %u.%02u s in %u ms%s%s",
+				t + 1, m_pSmpName[j], nRate, nBits, nCh == 1 ? "mono" : nCh == 2 ? "stereo (mixed to mono)" : "(mixed to mono)",
+				nFrames / SAMPLE_RATE, nFrames % SAMPLE_RATE * 100 / SAMPLE_RATE, (CTimer::GetClockTicks () - nStart) / 1000,
+				bCut ? " - cut short: the sampler's memory is full" : "", bOK ? "" : " - the card could not be read to the end");
+	else
+		m_Logger.Write (FromKernel, LogWarning, "%s: %s", s_Samples[m_nSample], pyoko_wav_error ());
 }
 
 void CKernel::ProjectSave (void)
@@ -629,6 +744,14 @@ void CKernel::HandleKey (char c)
 		return;
 	case '@':
 		ProjectLoad ();
+		pyoko_ui::Show (ScreenTrack, nMs);
+		UiSettings ();
+		return;
+	case '%': case '^':		// samples on the SD card (SD:/samples): the next / previous WAV, & loads it
+		SampleBrowse (c == '%' ? 1 : -1);
+		return;
+	case '&':
+		SampleLoad ();
 		pyoko_ui::Show (ScreenTrack, nMs);
 		UiSettings ();
 		return;
@@ -974,7 +1097,7 @@ void CKernel::PrintHelp (void)
 	m_Logger.Write (FromKernel, LogNotice,
 		"Keys: space play/pause, l/L scene -/+, t/T tempo, s/S swing, c chords, 1-8 edit track, M its machine, Tab screen, i status, ? help");
 	m_Logger.Write (FromKernel, LogNotice,
-		"Projects (SD:/pyoko): $ next slot 1-8, ! save to it, @ load it");
+		"Projects (SD:/pyoko): $ next slot 1-8, ! save to it, @ load it | Samples (SD:/samples, WAV): %% / ^ next / previous, & load into the track's sampler");
 	m_Logger.Write (FromKernel, LogNotice,
 		"Track: m on/off, q sequencer (Euclid/Marbles/shift), z/x hits, ,/. steps, v/b rotate, [ ] { } filter models, "
 		"f/F g/G cutoffs, e/E r/R resonances, p series/parallel");

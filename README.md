@@ -185,6 +185,8 @@ X / Y      LFO 1: the next control it moves / its shape (its rate and depth: / a
 $          projects: the next slot (1-8)
 !          save the project to that slot (SD:/pyoko/project<n>.pyk)
 @          load the project in that slot
+% / ^      samples: the next / previous WAV in SD:/samples
+&          load it into the track's sampler (tracks with a sampler)
 
 track FX (the TRACK FX screen)
 I / K      insert 1 / 2: off > drive > bit crusher > filter > chorus > compressor
@@ -295,7 +297,14 @@ voices overlapping, held for a gate (1/32 to 1/2, or to the zone's end) and rele
 and the steps play the song's chord on it (root, up, up-down or random tones, an octave, the steps' notes
 transposing), Marbles and the shift register its tones over two octaves; the page's keyboard plays it, lower on a
 key harder. The e-piano multisample (8 notes a major third apart from C2, soft and hard: FM tines, the higher notes
-decaying faster) shows it; any sample recorded as a chain of notes maps the same way. Loading files from the SD card is not in the kernel yet (the page loads any audio file).
+decaying faster) shows it; any sample recorded as a chain of notes maps the same way.
+
+Loading samples: the page loads any audio file the browser decodes; the Pi loads WAVs from `SD:/samples`
+(`core/wavload.h`: PCM 8 / 16 / 24 / 32-bit and 32 / 64-bit float, plain or extensible, any channel count mixed to
+mono, any rate resampled to 44.1 kHz with 4-point Hermite and, from higher rates, an 8-pole low pass at 17.6 kHz
+first). It streams from the card in 64 KB pieces straight into the sampler's memory, so a file can be as long as
+that memory; a 44.1 kHz file comes in sample for sample. A file it cannot read leaves the sample playing as it was.
+The sample's name (the file's) is kept in the project.
 
 ### Projects
 

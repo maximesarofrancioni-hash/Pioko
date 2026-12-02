@@ -52,6 +52,8 @@ jobs:
           cp start4*.elf fixup4*.dat ../../sdcard/ 2>/dev/null || true
           cd ../..
           cp boot/config.txt boot/cmdline.txt src/kernel8-rpi4.img versions.txt sdcard/
+          mkdir -p sdcard/samples sdcard/pyoko
+          printf 'Put WAV files here (any rate, 8-32 bit or float, mono or stereo).\nOn the Pi: %% / ^ pick one, & loads it into the track sampler.\n' > sdcard/samples/README.txt
           ls -la sdcard
 
       - uses: actions/upload-artifact@v4

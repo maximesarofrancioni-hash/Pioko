@@ -4,6 +4,7 @@
 // engine's defaults.
 #include "engine.h"
 #include "project.h"
+#include "wavload.h"
 #include "scenes.h"
 #include "synth/sst_filter.h"
 #include <chrono>
@@ -133,6 +134,24 @@ int main(int argc, char **argv)
         fl_smp_sel(0); fl_smp_demo_kind(2); fl_smp_set(36, 3.f); fl_smp_set(2, 0.f); fl_smp_set(14, 0.f); fl_trk_set(2, 12, 135.f); fl_trk_set(2, 13, 135.f);
     }
     if (getenv("RELOADSCENE") && argc > 3) { fl_reset(); pyoko_scene_load(atoi(argv[3])); }   // the control for PROJLOAD
+    // WAVLOAD=file: a WAV into sampler A through the streaming loader (in 1000-byte pieces, as an SD card might
+    // deliver them); WAVDUMP=file: then its memory as raw float32, for checking
+    if (const char *f = getenv("WAVLOAD"))
+    {
+        fl_smp_sel(0); fl_smp_loaded(0);
+        FILE *i = fopen(f, "rb");
+        pyoko_wav_begin(fl_smp_ram(), fl_smp_cap(), (float)sr);
+        uint8_t piece[1000];
+        bool ok = i != nullptr;
+        for (size_t n; ok && (n = fread(piece, 1, sizeof piece, i)) > 0;) ok = pyoko_wav_feed(piece, (int)n);
+        if (i) fclose(i);
+        const int frames = pyoko_wav_end();
+        int rate, ch, bits, src, cut;
+        pyoko_wav_info(&rate, &ch, &bits, &src, &cut);
+        if (frames > 0) { fl_smp_loaded(frames); fl_smp_set(0, 0.f); fl_smp_set(1, 1.f); }
+        printf("wav %s: %s, %d Hz %d ch %d bit, %d frames -> %d%s\n", f, frames > 0 ? "ok" : pyoko_wav_error(), rate, ch, bits, src, frames, cut ? " (cut short)" : "");
+        if (const char *o = getenv("WAVDUMP")) { FILE *d = fopen(o, "wb"); if (frames > 0) fwrite(fl_smp_ram(), 4, (size_t)frames, d); fclose(d); }
+    }
     // PROJSAVE=file: the state now (the scene and switches above) saved as a project; PROJLOAD=file: one loaded instead
     if (const char *f = getenv("PROJLOAD"))
     {
