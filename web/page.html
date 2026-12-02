@@ -36,6 +36,8 @@ h1 small{display:block;font:500 15px Barlow,sans-serif;color:var(--mute)}
 button,select{font-size:17px;font-weight:700;min-height:44px;border-radius:8px;border:1px solid var(--line);
  background:light-dark(#f3f4f5,#30343a);color:var(--ink);padding:0 14px;cursor:pointer}
 button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid var(--led);outline-offset:2px}
+input[type=text]{font:500 17px Barlow,system-ui,sans-serif;min-height:44px;box-sizing:border-box;border-radius:8px;border:1px solid var(--line);background:var(--plate);color:var(--ink);padding:0 12px}
+#pname{width:13em;max-width:100%}
 #play{min-width:120px;display:inline-flex;align-items:center;gap:10px;font-size:19px}
 #play i{width:12px;height:12px;border-radius:50%;background:#555;box-shadow:inset 0 1px 2px #000}
 #play.on i{background:var(--led);box-shadow:0 0 10px var(--led)}
@@ -244,6 +246,8 @@ dialog#settings h3{margin:14px 0 4px;font:700 15px/1 "Barlow Condensed",sans-ser
 
  <section class="sec" id="s-seq" hidden>
   <div class="vrow"><span class="legend">Scene</span><span class="seg" id="scenes"></span></div>
+  <div class="vrow"><span class="legend">Project</span><input type="text" id="pname" value="My project" maxlength="31" aria-label="Project name" spellcheck="false">
+   <button id="psave">Save…</button><button id="popen">Open…</button><input type="file" id="pfile" accept=".pyk" hidden><span class="legend" id="pmsg" aria-live="polite"></span></div>
   <div class="vrow"><span class="legend">Chords</span><select id="wprog" aria-label="Chord progression"></select></div>
   <div class="vrow"><span class="legend">Pattern</span><span class="seg" id="pats"><button data-v="0" class="on">A</button><button data-v="1">B</button><button data-v="2">C</button><button data-v="3">D</button></span>
    <button id="pchain" aria-pressed="false">Chain</button><span class="seg" id="pchainv" aria-label="The chain: click a place to change it"></span>
@@ -487,6 +491,23 @@ class FL extends AudioWorkletProcessor{
   else if(d.t==='patcopy'){e.fl_pat_copy(d.a,d.b);this.allSteps()}
   else if(d.t==='patclear'){e.fl_pat_clear(d.p);this.allSteps()}
   else if(d.t==='lockget')this.port.postMessage({t:'lockval',s:d.s,i:d.i,j:d.j,code:d.code,v:e.fl_lock_get(d.s,d.code)});
+  else if(d.t==='psave'){
+   const m=new Uint8Array(e.memory.buffer);
+   d.names.forEach((s,i)=>{const p=e.fl_proj_name(i);for(let j=0;j<32;j++)m[p+j]=j<31&&j<s.length?s.charCodeAt(j)&127:0});
+   const c=this.vc;   // the Vinyl Sim runs here, in JS: the project keeps the page's settings in the engine's
+   e.fl_vin_set(1,c.comp);e.fl_vin_set(2,c.noise);e.fl_vin_set(3,c.wow);e.fl_vin_set(4,20*Math.log10(c.gin||1));e.fl_vin_set(5,20*Math.log10(c.gout||1));
+   e.fl_vin_set(6,c.mode==='recon'?1:0);e.fl_vin_set(0,c.on?1:0);
+   e.fl_proj_save_begin();const parts=[];
+   for(let n;(n=e.fl_proj_save_next())>0;)parts.push(new Uint8Array(e.memory.buffer,e.fl_proj_buf(),n).slice().buffer);
+   e.fl_vin_set(0,0);
+   this.port.postMessage({t:'pfile',parts,name:d.names[0]},parts)}
+  else if(d.t==='pload'){
+   const src=new Uint8Array(d.buf),cap=e.fl_proj_buf_size();let ok=true;e.fl_proj_load_begin();
+   for(let o=0;o<src.length&&ok;o+=cap){const n=Math.min(cap,src.length-o);new Uint8Array(e.memory.buffer,e.fl_proj_buf(),n).set(src.subarray(o,o+n));ok=!!e.fl_proj_load_feed(n)}
+   ok=ok&&!!e.fl_proj_load_end();
+   const m=new Uint8Array(e.memory.buffer),nm=i=>{let p=e.fl_proj_name(i),s='';for(let j=0;j<31&&m[p+j];j++)s+=String.fromCharCode(m[p+j]);return s};
+   if(ok){this.sov();this.s2ov=1}
+   this.port.postMessage({t:'snap',S:this.snap(),scene:ok?-2:-3,proj:{ok,names:[0,1,2].map(nm),file:d.file}})}
   else if(d.t==='scene'){if(d.i>=0){e.fl_scene_load(d.i);this.sov();this.s2ov=1}this.port.postMessage({t:'snap',S:this.snap(),scene:d.i})}
  }
  // every value the page shows, read back from the engine (after a scene); the engine's Vinyl Sim goes off: the page
@@ -1158,6 +1179,8 @@ async function loadSample(f){
 function jsOverview(a,cols){let pk=1e-6;for(const x of a)pk=Math.max(pk,Math.abs(x));const o=[];
  for(let c=0;c<cols;c++){let m=0;for(let i=Math.floor(a.length*c/cols);i<Math.floor(a.length*(c+1)/cols);i++)m=Math.max(m,Math.abs(a[i]));o.push(Math.round(m/pk*255))}return o}
 // drop a file anywhere on the sampler page (or the display)
+document.addEventListener('dragover',e=>{if([...(e.dataTransfer.items||[])].some(i=>i.kind==='file'))e.preventDefault()});
+document.addEventListener('drop',e=>{const f=e.dataTransfer.files[0];if(f&&/\.pyk$/i.test(f.name)){e.preventDefault();e.stopPropagation();projOpen(f)}},true);
 ['s-sampler','scr'].forEach(id=>{const el=$(id);
  el.addEventListener('dragover',e=>{e.preventDefault();$('s-sampler').classList.add('drag')});
  el.addEventListener('dragleave',()=>$('s-sampler').classList.remove('drag'));
@@ -1700,7 +1723,9 @@ function txLive(a,s2,ov){txInfo=a;const T4=TX[4];
 // ---- a scene's snapshot -> the page's state
 let sceneN=0;
 function applySnap(S,sceneI){
- if(sceneI>=0){sceneN=sceneI;
+ if(sceneI===-3)return;
+ if(sceneI===-2){segOn('scenes',-1)}
+ if(sceneI>=0||sceneI===-2){if(sceneI>=0)sceneN=sceneI;
   setTempo(Math.round(S.bpm));setSwing(Math.round(S.swing*50+50));
   // track 1
   // tracks with osc440 A and B: each its page state; the one shown loaded
@@ -1737,7 +1762,24 @@ function applySnap(S,sceneI){
  const w2=S.w2,c2=S.wc2;Object.assign(T5,{on:c2[4]<.5?1:0,seq:c2[0]===4?1:c2[0]===3?2:0,style:c2[0]<3?c2[0]:T5.style,oct:c2[1],gate:c2[2],vol:Math.round(c2[3]*2)/2,steps:c2[6],hits:c2[7],rot:c2[8],pre:S.wp2,
   vcf:{m:[w2[20],w2[21]],cut:[w2[2],w2[7]],res:[w2[3],w2[8]],par:w2[12]>.5?1:0,drive:w2[9],env:[w2[6],w2[11]]}});
  selSlot(curSlot);txRender();buildPanel(curSec);scrWave();scrFilter();scrSAmp();scrMods();scrVinyl();scrFx();txScreens()}
-// ---- the scenes (core/scenes.cpp): the engine loads one, the page reads every value back (snap) and shows it
+// ---- projects (core/project.h): everything in one .pyk file - the page downloads it, opens it, or takes one dropped
+let pendingProj=null;
+const projSafe=s=>(s||'').replace(/[^\x20-\x7e]/g,'').slice(0,31);
+$('psave').addEventListener('click',()=>{if(!started){$('pmsg').textContent='Press Play first: the project is what the engine holds.';return}
+ $('pmsg').textContent='Saving…';send({t:'psave',names:[projSafe($('pname').value)||'Pyoko',projSafe(ss.name),projSafe(TX[4].name)]})});
+function projDownload(parts,name){const blob=new Blob(parts,{type:'application/octet-stream'}),a=document.createElement('a');
+ a.href=URL.createObjectURL(blob);a.download=(name||'pyoko').replace(/[\\/:*?"<>|]+/g,'_')+'.pyk';document.body.appendChild(a);a.click();a.remove();
+ setTimeout(()=>URL.revokeObjectURL(a.href),4000);$('pmsg').textContent='Saved '+a.download+' ('+(blob.size/1048576).toFixed(1)+' MB)'}
+$('popen').addEventListener('click',()=>$('pfile').click());
+$('pfile').addEventListener('change',()=>{const f=$('pfile').files[0];if(f)projOpen(f);$('pfile').value=''});
+async function projOpen(f){$('pmsg').textContent='Opening '+f.name+'…';const buf=await f.arrayBuffer();
+ if(!started){pendingProj={buf,file:f.name};$('play').click();return}send({t:'pload',buf,file:f.name})}
+function projLoaded(P){
+ if(!P.ok){$('pmsg').textContent=(P.file||'That file')+' is not a Pyoko project';return}
+ $('pname').value=P.names[0]||'';ss.pcm=null;
+ if(P.names[1])ss.name=P.names[1];if(P.names[2])TX[4].name=P.names[2];
+ sKeys();scrSampler();txScreens();$('pmsg').textContent='Opened '+(P.names[0]||P.file)}
+// the scenes (core/scenes.cpp): the engine loads one, the page reads every value back (snap) and shows it
 const SCENES=['Lofi hip hop','Boom bap','Deep house','Dub techno','Ambient','Trip hop','Acid','Modal'];
 let pendingScene=-1;
 window.pyokoState=()=>({TX,ss,bst:bst.on,vst:vst.on,wl,scrN,track});   // for tests
@@ -1775,7 +1817,8 @@ async function start(){
   else if(d.t==='steps'){STEPS[d.s]=stFrom(d.D);if(d.s===curSlot)stRender()}
   else if(d.t==='lockval')stLockVal(d)
   else if(d.t==='pat')patShow(d.P)
-  else if(d.t==='snap')applySnap(d.S,d.scene);
+  else if(d.t==='snap'){applySnap(d.S,d.scene);if(d.proj)projLoaded(d.proj)}
+  else if(d.t==='pfile')projDownload(d.parts,d.name);
   else if(d.t==='slots')slotsBack(d.S,d.s,d.want);
   else if(d.t==='err')$('msg').textContent='Engine failed to load: '+d.m};
  const bin=atob(WASM_GZ),gz=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)gz[i]=bin.charCodeAt(i);
@@ -1783,6 +1826,7 @@ async function start(){
  node.port.postMessage({t:'init',wasm},[wasm]);
  send({t:'set',id:4,v:bpm});send({t:'set',id:7,v:(swing-50)/50});sendVinyl();sendSmpAll();sendWaveAll();sendModsAll();txSendAll();
  send({t:'scene',i:pendingScene});pendingScene=-1;
+ if(pendingProj){send({t:'pload',buf:pendingProj.buf,file:pendingProj.file},[pendingProj.buf]);pendingProj=null}
  started=true;
 }
 $('play').addEventListener('click',async()=>{

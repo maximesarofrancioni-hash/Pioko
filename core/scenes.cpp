@@ -20,6 +20,7 @@ int pyoko_preset_find(const char *group, const char *name)
 
 static int s_lanePreset[2] = {-1, -1};
 int pyoko_lane_preset(int lane) { return s_lanePreset[lane & 1]; }
+void pyoko_lane_preset_mark(int lane, int i) { s_lanePreset[lane & 1] = i; }
 
 void pyoko_load_preset_lane(int lane, int i)
 {

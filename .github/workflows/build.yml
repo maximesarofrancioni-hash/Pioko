@@ -32,6 +32,7 @@ jobs:
         run: |
           cp circle-config/Config.mk circle/
           cd circle && ./makeall --nosample -j$(nproc) || ./makeall -j$(nproc)
+          make -C addon/SDCard -j$(nproc) && make -C addon/fatfs -j$(nproc)
           cd boot && make firmware && make armstub64
 
       - name: Build Pyoko

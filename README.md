@@ -182,6 +182,9 @@ X / Y      LFO 1: the next control it moves / its shape (its rate and depth: / a
 |          the track's output: the master > bus 1 > bus 2
 `          the FX keys (I K / < >) on: the track > bus 1 > bus 2
 ~          the master compressor on / off
+$          projects: the next slot (1-8)
+!          save the project to that slot (SD:/pyoko/project<n>.pyk)
+@          load the project in that slot
 
 track FX (the TRACK FX screen)
 I / K      insert 1 / 2: off > drive > bit crusher > filter > chorus > compressor
@@ -293,6 +296,22 @@ and the steps play the song's chord on it (root, up, up-down or random tones, an
 transposing), Marbles and the shift register its tones over two octaves; the page's keyboard plays it, lower on a
 key harder. The e-piano multisample (8 notes a major third apart from C2, soft and hard: FM tines, the higher notes
 decaying faster) shows it; any sample recorded as a chain of notes maps the same way. Loading files from the SD card is not in the kernel yet (the page loads any audio file).
+
+### Projects
+
+`core/project.h/.cpp`: everything Pyoko holds, in one `.pyk` file: the machines in the slots, their inserts, levels,
+pans and sends, the buses, the master compressor, the send effects, the four patterns (every step, its trig
+condition, retrigs, micro-timing and locks), the chain, the LFOs, osc440's parameters (its whole patch and mod matrix),
+the samplers' (Keys mode too), drums', basses' and the modal voice's controls, Marbles, Tides, the shift register,
+Beads, the Vinyl Sim, the tempo and swing, three names (the project's and the two samples'), and both samplers'
+audio (16-bit, scaled to its peak). The page saves and opens them (SEQ page: Project, or drop a `.pyk` on the
+page); the Pi keeps eight on its SD card (`$ ! @`). The same file goes both ways.
+
+The file is chunks (a tag, a size, the data) after a header: the controls as setter calls (family, index, key,
+value), applied in order after a reset, so a loader skips what it does not know and later versions stay readable.
+Saving lets the step locks and LFOs go for the moment it reads the controls, so the file has their base values,
+then puts the locks back: saving mid-play changes no sample of the audio. A project without samples is about 0.4 MB.
+Every scene saved and loaded again renders the same, sample for sample, except for the samples' own 16-bit rounding.
 
 ## License
 

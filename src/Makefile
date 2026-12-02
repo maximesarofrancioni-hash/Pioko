@@ -11,9 +11,11 @@ O          := ../third_party/pico-osc440/src
 OBJS	= main.o kernel.o $(ENGINE_OBJS)
 
 LIBS	= $(CIRCLEHOME)/lib/sound/libsound.a \
+	  $(CIRCLEHOME)/addon/fatfs/libfatfs.a \
+	  $(CIRCLEHOME)/addon/SDCard/libsdcard.a \
 	  $(CIRCLEHOME)/lib/libcircle.a
 
-CORE_SRC = engine.cpp scenes.cpp wave_lane.cpp mods/mods.cpp sampler.cpp fx/vinyl.cpp chords.cpp drums.cpp bass.cpp modal.cpp fx/trackfx.cpp stepseq.cpp
+CORE_SRC = engine.cpp scenes.cpp wave_lane.cpp mods/mods.cpp sampler.cpp fx/vinyl.cpp chords.cpp drums.cpp bass.cpp modal.cpp fx/trackfx.cpp stepseq.cpp project.cpp
 OSC_SRC  = synth/sst_filter.cpp dsp/buffer.cpp dsp/interpolate.cpp synth/saw_osc.cpp synth/saw_tables.cpp \
 	   synth/adsr.cpp synth/wavetable_osc.cpp synth/wavetable_data.cpp synth/wavetable_plaits.cpp \
 	   synth/oscillator.cpp synth/dadsr.cpp synth/mseg.cpp synth/lfo.cpp synth/triple_wave_group.cpp \

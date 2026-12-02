@@ -73,6 +73,7 @@ void WaveLane::ExternalNote(int note, float vel, double gateSamples)
     notesHeld = m_nHeld;
 }
 
+int WaveLane::ParamCount() { return synth::TripleWaveGroup::kParamCount; }
 float WaveLane::Param(uint16_t id) const { return id < synth::TripleWaveGroup::kParamCount ? I.base[id] : 0.f; }
 
 void WaveLane::LoadPreset(const float *pairs, int count)

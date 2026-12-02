@@ -16,6 +16,8 @@
 #include <circle/types.h>
 #include <circle/multicore.h>
 #include <circle/memory.h>
+#include <SDCard/emmc.h>
+#include <fatfs/ff.h>
 #include "config.h"
 #include "screens.h"
 
@@ -70,7 +72,9 @@ private:
 	void UiState (TUiState &S);
 	void UiSettings (void);		// after a key: the display shows it
 	void PollDisplay (void);
-
+	void ProjectSave (void);		// the engine's state as SD:/pyoko/project<n>.pyk (core/project.h)
+	void ProjectLoad (void);
+	void AfterLoad (void);			// a scene's or a project's: the keys' state follows the engine's
 private:
 	CActLED			m_ActLED;
 	CKernelOptions		m_Options;
@@ -81,6 +85,10 @@ private:
 	CTimer			m_Timer;
 	CCPUThrottle		m_CPUThrottle;
 	CLogger			m_Logger;
+	CEMMCDevice		m_EMMC;
+	FATFS			m_FileSystem;
+	boolean			m_bSD;			// the SD card mounted: projects can be saved and loaded
+	int			m_nProject;		// 1..8: the project slot ! and @ save to and load from
 	CI2SSoundBaseDevice	m_Sound;
 	CPyokoCores		m_Cores;
 #if PIN_NEXT_PRESET
@@ -101,6 +109,7 @@ private:
 	int			m_nScene;
 	int			m_nStyle[2];		// each osc440's style (chords / arp / bass) for when it is back on Euclid
 	const char		*m_pSmpName[2];
+	char			m_SmpName[2][32];	// the samples' names a project brought
 #if DISPLAY_LINK
 	CSPIMaster		m_SPI;
 	CGPIOPin		m_Handshake;

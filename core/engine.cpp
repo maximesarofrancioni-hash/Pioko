@@ -1003,6 +1003,7 @@ API float fl_smp_get(int key)
 }
 API float *fl_smp_ram() { return S().Ram(); }
 API int fl_smp_cap() { return S().Capacity(); }
+API int fl_smp_len() { return S().Length(); }
 API void fl_smp_loaded(int frames) { S().SetLength(frames); }
 API void fl_smp_demo() { if (smpSel) smp2.MakeKeysDemo(); else smp.MakeDemo(); }
 // 0 the drum break, 1 the mallet notes, 2 the electric piano multisample (KEYS)
@@ -1199,6 +1200,12 @@ API void fl_slot_set(int s, int key, float v)
             if (kInstKind[i] == want && !instSlot[i]) { k.inst = i; SlotMap(); return; }
         return;     // none free
     }
+    case 1:         // that instance itself (a project's load): if it is free
+    {
+        const int i = (int)v;
+        if (i == k.inst || i < 0 || i > kNumInst || (i && instSlot[i])) return;
+        k.inst = i; SlotMap(); return;
+    }
     case 2: k.level = v < 0.f ? 0.f : v; break;
     case 3: k.pan = v < -1.f ? -1.f : v > 1.f ? 1.f : v; break;
     case 4: case 5: k.send[key - 4] = v < 0.f ? 0.f : v > 1.f ? 1.f : v; break;
@@ -1305,10 +1312,8 @@ API float fl_seq_get(int s, int key)
 API int fl_seq_pos(int s) { return s >= 1 && s <= kNumSlots && seqs[s].on ? seqs[s].Pos() : -1; }
 API void fl_seq_lane(int s) { if (s >= 1 && s <= kNumSlots && slots[s].inst) SeqFromLane(s); }
 API void fl_seq_clear(int s) { if (s >= 1 && s <= kNumSlots) for (StepTrig &t : seqs[s].s) t = StepTrig(); }
-API void fl_step_set(int s, int i, int key, float v)
+static void StepSetT(StepTrig &t, int key, float v)
 {
-    if (s < 1 || s > kNumSlots || i < 0 || i >= StepSeq::kSteps) return;
-    StepTrig &t = seqs[s].s[i];
     auto cl = [](float x, float lo, float hi) { return x < lo ? lo : x > hi ? hi : x; };
     switch (key)
     {
@@ -1324,10 +1329,8 @@ API void fl_step_set(int s, int i, int key, float v)
     case 20: case 21: case 22: case 23: t.lockV[key - 20] = v; break;
     }
 }
-API float fl_step_get(int s, int i, int key)
+static float StepGetT(const StepTrig &t, int key)
 {
-    if (s < 1 || s > kNumSlots || i < 0 || i >= StepSeq::kSteps) return 0.f;
-    const StepTrig &t = seqs[s].s[i];
     switch (key)
     {
     case 0: return t.on ? 1.f : 0.f; case 1: return t.note; case 2: return t.vel; case 3: return t.len;
@@ -1337,6 +1340,77 @@ API float fl_step_get(int s, int i, int key)
     }
     return 0.f;
 }
+API void fl_step_set(int s, int i, int key, float v)
+{
+    if (s >= 1 && s <= kNumSlots && i >= 0 && i < StepSeq::kSteps) StepSetT(seqs[s].s[i], key, v);
+}
+API float fl_step_get(int s, int i, int key)
+{
+    return s >= 1 && s <= kNumSlots && i >= 0 && i < StepSeq::kSteps ? StepGetT(seqs[s].s[i], key) : 0.f;
+}
+// any pattern's steps and settings (p 0-3; the one playing is in the tracks), as fl_step_* / fl_seq_* (keys 0 on,
+// 1 length, 2 speed: set directly, no lane copy)
+static StepTrig *PStep(int p, int s, int i)
+{
+    if (p < 0 || p >= kPatterns || s < 1 || s > kNumSlots || i < 0 || i >= StepSeq::kSteps) return nullptr;
+    return p == pat.cur ? &seqs[s].s[i] : &patterns[p][s].s[i];
+}
+API void fl_pstep_set(int p, int s, int i, int key, float v)
+{
+    if (StepTrig *t = PStep(p, s, i)) StepSetT(*t, key, v);
+}
+API float fl_pstep_get(int p, int s, int i, int key)
+{
+    const StepTrig *t = PStep(p, s, i);
+    return t ? StepGetT(*t, key) : 0.f;
+}
+API void fl_pseq_set(int p, int s, int key, float v)
+{
+    if (p < 0 || p >= kPatterns || s < 1 || s > kNumSlots) return;
+    bool &on = p == pat.cur ? seqs[s].on : patterns[p][s].on;
+    int &len = p == pat.cur ? seqs[s].len : patterns[p][s].len, &speed = p == pat.cur ? seqs[s].speed : patterns[p][s].speed;
+    if (key == 0) { on = v > 0.5f; if (!on && p == pat.cur) LocksRestore(s); }
+    else if (key == 1) len = v < 1.f ? 1 : v > 64.f ? 64 : (int)v;
+    else if (key == 2) speed = v < 0.f ? 0 : v > 3.f ? 3 : (int)v;
+}
+API float fl_pseq_get(int p, int s, int key)
+{
+    if (p < 0 || p >= kPatterns || s < 1 || s > kNumSlots) return 0.f;
+    if (p == pat.cur) return fl_seq_get(s, key);
+    const StepPattern &q = patterns[p][s];
+    return key == 0 ? (q.on ? 1.f : 0.f) : key == 1 ? (float)q.len : key == 2 ? (float)q.speed : 0.f;
+}
+// before reading the controls back for a save: the step locks and the LFOs let go, so each control is at its base
+static struct { int inst = 0, code[4] = {-1, -1, -1, -1}; float base[4] = {}, val[4] = {}; } settled[kNumSlots + 1];
+API void fl_settle()
+{
+    for (int s = 1; s <= kNumSlots; ++s)
+    {
+        auto &z = settled[s];
+        z.inst = held[s].inst;
+        for (int k = 0; k < 4; ++k)
+        {
+            z.code[k] = held[s].code[k]; z.base[k] = held[s].base[k];
+            z.val[k] = z.code[k] >= 0 && Live(z.inst) ? LockGet(z.inst, z.code[k]) : 0.f;
+        }
+        LfoRelease(s, 1); LfoRelease(s, 0); LocksRestore(s);
+    }
+}
+// after reading them: the locks back as they were (the LFOs take their controls again on the next block)
+API void fl_unsettle()
+{
+    for (int s = 1; s <= kNumSlots; ++s)
+    {
+        const auto &z = settled[s];
+        if (!Live(z.inst) || slots[s].inst != z.inst) continue;
+        held[s].inst = z.inst;
+        for (int k = 0; k < 4; ++k)
+            if (z.code[k] >= 0) { held[s].code[k] = z.code[k]; held[s].base[k] = z.base[k]; LockSet(z.inst, z.code[k], z.val[k]); }
+    }
+}
+// osc440's parameter count (fl_wave_get / fl_wave_set ids 0 .. n - 1)
+API int fl_wave_params() { return WaveLane::ParamCount(); }
+
 // the value a lock code has now on slot s's machine (for the page's lock editor)
 API float fl_lock_get(int s, int code) { return s >= 1 && s <= kNumSlots && slots[s].inst ? LockGet(slots[s].inst, code) : 0.f; }
 

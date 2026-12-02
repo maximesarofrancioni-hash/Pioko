@@ -7,6 +7,7 @@
 #include "kernel.h"
 #include "engine.h"
 #include "scenes.h"
+#include "project.h"
 #include "../esp32/pyoko_link.h"
 #include <circle/util.h>
 #include <circle/string.h>
@@ -42,6 +43,9 @@ CKernel::CKernel (void)
 :	m_Timer (&m_Interrupt),
 	m_CPUThrottle (CPUSpeedMaximum),
 	m_Logger (m_Options.GetLogLevel (), &m_Timer),
+	m_EMMC (&m_Interrupt, &m_Timer, &m_ActLED),
+	m_bSD (FALSE),
+	m_nProject (1),
 	m_Sound (&m_Interrupt, SAMPLE_RATE, CHUNK_SIZE, FALSE, 0, 0,
 		 CI2SSoundBaseDevice::DeviceModeTXOnly),
 #if PIN_NEXT_PRESET
@@ -89,6 +93,12 @@ boolean CKernel::Initialize (void)
 	if (bOK) bOK = m_Logger.Initialize (&m_Serial);
 	if (bOK) bOK = m_Interrupt.Initialize ();
 	if (bOK) bOK = m_Timer.Initialize ();
+	if (bOK)			// the SD card for projects: without it Pyoko plays on, it just cannot save
+	{
+		m_bSD = m_EMMC.Initialize () && f_mount (&m_FileSystem, "SD:", 1) == FR_OK;
+		m_Logger.Write (FromKernel, m_bSD ? LogNotice : LogWarning, m_bSD ? "SD card mounted: projects in SD:/pyoko"
+				: "No SD card mounted: projects cannot be saved");
+	}
 	return bOK;
 }
 
@@ -282,14 +292,9 @@ void CKernel::FillQueue (unsigned nFrames)
 
 // ---------------------------------------------------------------- what the keys change, sent to the engine
 
-void CKernel::Scene (int nScene)
+void CKernel::AfterLoad (void)
 {
-	const int n = pyoko_scene_count ();
-	m_nScene = (nScene % n + n) % n;
-	fl_drum_sel (0);			// the scenes set drum machine A
-	pyoko_scene_load (m_nScene);
 	SelectSlot (m_nSlot);
-	m_pSmpName[0] = "demo break"; m_pSmpName[1] = "mallets";
 	for (int l = 0; l < 2; l++)
 	{
 		fl_wave_sel (l);
@@ -297,6 +302,95 @@ void CKernel::Scene (int nScene)
 		m_nStyle[l] = m < 3 ? m : 0;
 	}
 	fl_wave_sel (0);
+}
+
+// ---- projects: eight slots on the SD card, SD:/pyoko/project1.pyk .. project8.pyk, the same files the page saves
+// and opens. Saving and loading run between audio blocks: a project with long samples pauses the sound meanwhile.
+static void CopyName (char *pDest, const char *pSrc)
+{
+	int i = 0;
+	for (; pSrc && pSrc[i] && i < 31; i++) pDest[i] = pSrc[i];
+	for (; i < 32; i++) pDest[i] = 0;
+}
+
+void CKernel::ProjectSave (void)
+{
+	if (!m_bSD) { m_Logger.Write (FromKernel, LogWarning, "No SD card: cannot save"); return; }
+	f_mkdir ("SD:/pyoko");			// (FR_EXIST when it is there)
+	CString Path;
+	Path.Format ("SD:/pyoko/project%d.pyk", m_nProject);
+	FIL File;
+	if (f_open (&File, Path, FA_WRITE | FA_CREATE_ALWAYS) != FR_OK)
+	{
+		m_Logger.Write (FromKernel, LogWarning, "Cannot write %s", (const char *) Path);
+		return;
+	}
+	CString Name;
+	Name.Format ("Project %d", m_nProject);
+	CopyName (pyoko_proj_name (0), Name);
+	CopyName (pyoko_proj_name (1), m_pSmpName[0]);
+	CopyName (pyoko_proj_name (2), m_pSmpName[1]);
+	const unsigned nStart = CTimer::GetClockTicks ();
+	pyoko_proj_save_begin ();
+	unsigned nTotal = 0;
+	boolean bOK = TRUE;
+	for (int n; bOK && (n = pyoko_proj_save_next ()) > 0; )
+	{
+		UINT nWritten = 0;
+		bOK = f_write (&File, pyoko_proj_buf (), (UINT) n, &nWritten) == FR_OK && nWritten == (UINT) n;
+		nTotal += (unsigned) n;
+	}
+	bOK = f_close (&File) == FR_OK && bOK;
+	m_Logger.Write (FromKernel, bOK ? LogNotice : LogWarning, "%s %s: %u KB in %u ms", bOK ? "Saved" : "FAILED to save",
+			(const char *) Path, nTotal / 1024, (CTimer::GetClockTicks () - nStart) / 1000);
+}
+
+void CKernel::ProjectLoad (void)
+{
+	if (!m_bSD) { m_Logger.Write (FromKernel, LogWarning, "No SD card: cannot load"); return; }
+	CString Path;
+	Path.Format ("SD:/pyoko/project%d.pyk", m_nProject);
+	FIL File;
+	if (f_open (&File, Path, FA_READ | FA_OPEN_EXISTING) != FR_OK)
+	{
+		m_Logger.Write (FromKernel, LogWarning, "Nothing saved in project slot %d (%s)", m_nProject, (const char *) Path);
+		return;
+	}
+	const unsigned nStart = CTimer::GetClockTicks ();
+	pyoko_proj_load_begin ();
+	boolean bRead = TRUE, bProject = TRUE;
+	for (;;)
+	{
+		UINT nRead = 0;
+		if (f_read (&File, pyoko_proj_buf (), (UINT) pyoko_proj_buf_size (), &nRead) != FR_OK) { bRead = FALSE; break; }
+		if (nRead == 0) break;
+		if (!pyoko_proj_load_feed ((int) nRead)) { bProject = FALSE; break; }
+	}
+	f_close (&File);
+	if (!bProject || !pyoko_proj_load_end ())
+	{
+		m_Logger.Write (FromKernel, LogWarning, "%s is not a Pyoko project", (const char *) Path);
+		return;
+	}
+	for (int i = 0; i < 2; i++)
+	{
+		CopyName (m_SmpName[i], pyoko_proj_name (i + 1));
+		m_pSmpName[i] = m_SmpName[i][0] ? m_SmpName[i] : "sample";
+	}
+	AfterLoad ();
+	m_Logger.Write (FromKernel, bRead ? LogNotice : LogWarning, "%s \"%s\" from %s in %u ms%s", bRead ? "Loaded" : "Partly loaded",
+			pyoko_proj_name (0), (const char *) Path, (CTimer::GetClockTicks () - nStart) / 1000,
+			bRead ? "" : " (the card could not be read to the end)");
+}
+
+void CKernel::Scene (int nScene)
+{
+	const int n = pyoko_scene_count ();
+	m_nScene = (nScene % n + n) % n;
+	fl_drum_sel (0);			// the scenes set drum machine A
+	pyoko_scene_load (m_nScene);
+	m_pSmpName[0] = "demo break"; m_pSmpName[1] = "mallets";
+	AfterLoad ();
 	m_Logger.Write (FromKernel, LogNotice, "Scene: %s", pyoko_scene_name (m_nScene));
 }
 
@@ -519,6 +613,25 @@ void CKernel::HandleKey (char c)
 		m_nFxTarget = (m_nFxTarget + 1) % 3;
 		nShow = ScreenTFx;
 		break;
+	case '$':			// projects: the next slot (1..8), ! save to it, @ load it
+		m_nProject = m_nProject % 8 + 1;
+		if (m_bSD)
+		{
+			CString Path; Path.Format ("SD:/pyoko/project%d.pyk", m_nProject);
+			FILINFO Info;
+			const boolean bThere = f_stat (Path, &Info) == FR_OK;
+			m_Logger.Write (FromKernel, LogNotice, "Project slot %d: %s", m_nProject, bThere ? "saved" : "empty");
+		}
+		else m_Logger.Write (FromKernel, LogNotice, "Project slot %d (no SD card)", m_nProject);
+		return;
+	case '!':
+		ProjectSave ();
+		return;
+	case '@':
+		ProjectLoad ();
+		pyoko_ui::Show (ScreenTrack, nMs);
+		UiSettings ();
+		return;
 	case '~':			// the master compressor on / off
 		fl_master_set (0, fl_master_get (0) > 0.5f ? 0.f : 1.f);
 		m_Logger.Write (FromKernel, LogNotice, "Master compressor %s", fl_master_get (0) > 0.5f ? "on" : "off");
@@ -860,6 +973,8 @@ void CKernel::PrintHelp (void)
 {
 	m_Logger.Write (FromKernel, LogNotice,
 		"Keys: space play/pause, l/L scene -/+, t/T tempo, s/S swing, c chords, 1-8 edit track, M its machine, Tab screen, i status, ? help");
+	m_Logger.Write (FromKernel, LogNotice,
+		"Projects (SD:/pyoko): $ next slot 1-8, ! save to it, @ load it");
 	m_Logger.Write (FromKernel, LogNotice,
 		"Track: m on/off, q sequencer (Euclid/Marbles/shift), z/x hits, ,/. steps, v/b rotate, [ ] { } filter models, "
 		"f/F g/G cutoffs, e/E r/R resonances, p series/parallel");

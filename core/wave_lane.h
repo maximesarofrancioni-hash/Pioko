@@ -14,6 +14,7 @@ class WaveLane
     void LoadPreset(const float *pairs, int count);
     void SetParam(uint16_t id, float v);
     float Param(uint16_t id) const;
+    static int ParamCount();              // osc440's parameters: ids 0 .. ParamCount () - 1
 
     // Called on every 16th step (0..15) of bar `bar`; samplesPer16th sets the gate length.
     void Tick(int step, int bar, double samplesPer16th);

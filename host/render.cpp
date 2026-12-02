@@ -3,6 +3,7 @@
 // "lofi" or a scene's number (scenes.h: 0 Lofi hip hop, 1 Boom bap, ...) starts from that scene; without it, the
 // engine's defaults.
 #include "engine.h"
+#include "project.h"
 #include "scenes.h"
 #include "synth/sst_filter.h"
 #include <chrono>
@@ -131,6 +132,30 @@ int main(int argc, char **argv)
         for (int s = 1; s <= 8; ++s) { if (s != 2) fl_slot_set(s, 2, 0.f); for (int k : {4, 5, 7}) fl_slot_set(s, k, 0.f); }
         fl_smp_sel(0); fl_smp_demo_kind(2); fl_smp_set(36, 3.f); fl_smp_set(2, 0.f); fl_smp_set(14, 0.f); fl_trk_set(2, 12, 135.f); fl_trk_set(2, 13, 135.f);
     }
+    if (getenv("RELOADSCENE") && argc > 3) { fl_reset(); pyoko_scene_load(atoi(argv[3])); }   // the control for PROJLOAD
+    // PROJSAVE=file: the state now (the scene and switches above) saved as a project; PROJLOAD=file: one loaded instead
+    if (const char *f = getenv("PROJLOAD"))
+    {
+        FILE *i = fopen(f, "rb");
+        pyoko_proj_load_begin();
+        const int piece = getenv("PROJPIECE") ? atoi(getenv("PROJPIECE")) : pyoko_proj_buf_size();
+        bool ok = true;
+        for (size_t n; i && (n = fread(pyoko_proj_buf(), 1, (size_t)piece, i)) > 0;) ok = pyoko_proj_load_feed((int)n) && ok;
+        if (i) fclose(i);
+        printf("loaded %s: %s, names '%s' '%s'\n", f, ok && pyoko_proj_load_end() ? "ok" : "FAILED", pyoko_proj_name(0), pyoko_proj_name(1));
+    }
+    if (getenv("SAVEMID")) for (int b = 0; b < (int)(2.0 * sr / FL_BLOCK); ++b) fl_render();
+    if (const char *f = getenv("PROJSAVE"))
+    {
+        FILE *o = fopen(f, "wb");
+        strcpy(pyoko_proj_name(0), "test"); strcpy(pyoko_proj_name(1), "sample a");
+        pyoko_proj_save_begin();
+        long total = 0;
+        for (int n; (n = pyoko_proj_save_next()) > 0;) { fwrite(pyoko_proj_buf(), 1, (size_t)n, o); total += n; }
+        fclose(o);
+        printf("saved %s: %ld bytes\n", f, total);
+    }
+    if (const char *so = getenv("SOLO")) for (int s = 1; s <= 8; ++s) if (s != atoi(so)) { fl_slot_set(s, 2, 0.f); for (int k : {4, 5, 7}) fl_slot_set(s, k, 0.f); }
     const long frames = (long)(secs * sr);
     std::vector<int16_t> pcm;
     pcm.reserve(frames * 2 + 64);

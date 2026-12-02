@@ -51,6 +51,7 @@ void fl_smp_set(int key, float v);
 float *fl_smp_ram();
 int fl_smp_cap();
 void fl_smp_loaded(int frames);
+int fl_smp_len();
 void fl_smp_demo();
 void fl_smp_arm(int bars);
 void fl_smp_trigger(int slice);
@@ -102,6 +103,13 @@ float fl_bus_get(int b, int key);
 void fl_master_set(int key, float v);
 float fl_master_get(int key);
 float fl_lfo_get(int s, int n, int key);
+void fl_pstep_set(int p, int s, int i, int key, float v);
+float fl_pstep_get(int p, int s, int i, int key);
+void fl_pseq_set(int p, int s, int key, float v);
+float fl_pseq_get(int p, int s, int key);
+void fl_settle();
+void fl_unsettle();
+int fl_wave_params();
 
 #ifdef __cplusplus
 }

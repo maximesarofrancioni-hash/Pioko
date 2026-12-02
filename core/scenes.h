@@ -9,6 +9,7 @@ int pyoko_preset_find(const char *group, const char *name);   // -1 if none
 void pyoko_load_preset(int i);                  // osc440's defaults, then the preset's parameters (the selected osc440)
 void pyoko_load_preset_lane(int lane, int i);   // into osc440 track 1 (lane 0) or 5 (lane 1)
 int pyoko_lane_preset(int lane);                // the preset last loaded there (-1: none)
+void pyoko_lane_preset_mark(int lane, int i);    // a project's load: the label only
 
 // Lofi hip hop, as the page's SEQ button sets it: 78 BPM, 62% swing, the e-piano on Fmaj9 Em9 Dm9 Cmaj9 (3 hits a bar,
 // long gates, +4 dB) through Cytomic SVF LP into the Huovilainen 2010 ladder, the demo break on every 16th at -3 st
