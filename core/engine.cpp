@@ -1564,6 +1564,7 @@ API float fl_slot_get(int s, int key)
     case 1: return (float)k.inst;
     case 2: return k.level; case 3: return k.pan; case 4: case 5: return k.send[key - 4];
     case 6: return (float)k.out; case 7: return k.send[2]; case 8: return k.mute ? 1.f : 0.f;
+    case 9: return (float)TrigCount(k.inst);     // its machine's trigs so far (for the displays)
     case 10: case 20: return (float)k.ins[key / 10 - 1].type;
     case 11: case 12: case 13: return k.ins[0].p[key - 11];
     case 21: case 22: case 23: return k.ins[1].p[key - 21];

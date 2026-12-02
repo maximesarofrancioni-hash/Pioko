@@ -32,6 +32,12 @@ static const char *const kBeadsSrc[] = {"the mix", "track 1", "track 2", "track 
 static const char *const kBeadsSeed[] = {"density", "osc notes", "16ths", "its lane"};
 static const char *const kVoiceName[] = {"kick", "snare", "closed hat", "open hat"};
 static const char *const kPatternName[] = {"root", "octaves", "root-fifth", "arp"};
+// a message on the display (screens.cpp): the font has letters, digits and . - / % + : only
+static void Msg (const char *pTitle, const char *pLine, const char *pSub, int nIndex = 0, int nCount = 0)
+{
+	pyoko_ui::Message (pTitle, pLine, pSub, nIndex, nCount, CTimer::GetClockTicks () / 1000);
+}
+
 static const char *const kKeysPattern[] = {"root", "up", "up-down", "random"};		// a sampler in KEYS: the chord
 static bool SmpKeys (int t) { fl_smp_sel (t == 3); bool k = fl_smp_get (6) > 1.5f; fl_smp_sel (0); return k; }	// track t's sampler in KEYS
 static const char *const kModalPattern[] = {"root", "up", "up-down", "random"};
@@ -168,6 +174,7 @@ void CKernel::PollMIDI (void)
 	if (!s_pMIDI) return;
 	s_pMIDI->RegisterRemovedHandler (MIDIRemoved);
 	s_pMIDI->RegisterPacketHandler (MIDIPacket);
+	Msg ("MIDI", "Connected", fl_midi_get (2) > 0.5f ? "Channel n plays track n" : "Plays the track being edited");
 	m_Logger.Write (FromKernel, LogNotice, "USB MIDI device: notes play %s%s", fl_midi_get (2) > 0.5f ? "track n on channel n" : "the track being edited",
 			fl_midi_get (1) > 0.5f ? ", following its clock" : "");
 }
@@ -401,7 +408,7 @@ int CKernel::ScanSamples (void)
 
 void CKernel::SampleBrowse (int nDir)
 {
-	if (!m_bSD) { m_Logger.Write (FromKernel, LogWarning, "No SD card: no samples"); return; }
+	if (!m_bSD) { m_Logger.Write (FromKernel, LogWarning, "No SD card: no samples"); Msg ("SD card", "None", "Samples come from one"); return; }
 	const char *pWas = m_nSample >= 0 && m_nSample < s_nSamples ? s_Samples[m_nSample] : 0;
 	char Was[kNameMax] = "";
 	if (pWas) memcpy (Was, pWas, kNameMax);
@@ -409,6 +416,7 @@ void CKernel::SampleBrowse (int nDir)
 	{
 		m_nSample = -1;
 		m_Logger.Write (FromKernel, LogWarning, "No WAV files in SD:/samples");
+		Msg ("Samples", "None", "Put WAV files in samples");
 		return;
 	}
 	int i = -1;				// where the one shown is now (the card may have changed)
@@ -416,13 +424,15 @@ void CKernel::SampleBrowse (int nDir)
 	m_nSample = i < 0 ? (nDir > 0 ? 0 : s_nSamples - 1) : ((i + nDir) % s_nSamples + s_nSamples) % s_nSamples;
 	m_Logger.Write (FromKernel, LogNotice, "Sample %d / %d: %s  (& loads it into the track's sampler)", m_nSample + 1, s_nSamples,
 			s_Samples[m_nSample]);
+	CString Title; Title.Format ("Sample %d / %d", m_nSample + 1, s_nSamples);
+	Msg (Title, s_Samples[m_nSample], "Ready to load", m_nSample, s_nSamples);
 }
 
 void CKernel::SampleLoad (void)
 {
 	const int t = m_nTrack;
-	if (t != 1 && t != 3) { m_Logger.Write (FromKernel, LogWarning, "This track does not play a sampler"); return; }
-	if (m_nSample < 0 || m_nSample >= s_nSamples) { m_Logger.Write (FromKernel, LogWarning, "Pick a sample first: %% / ^"); return; }
+	if (t != 1 && t != 3) { m_Logger.Write (FromKernel, LogWarning, "This track does not play a sampler"); Msg ("Sample", "Not here", "This track has no sampler"); return; }
+	if (m_nSample < 0 || m_nSample >= s_nSamples) { m_Logger.Write (FromKernel, LogWarning, "Pick a sample first: %% / ^"); Msg ("Sample", "None picked", "Browse the card first"); return; }
 	CString Path;
 	Path.Format ("SD:/samples/%s", s_Samples[m_nSample]);
 	FIL File;
@@ -441,6 +451,7 @@ void CKernel::SampleLoad (void)
 	{
 		f_close (&File);
 		m_Logger.Write (FromKernel, LogWarning, "%s: %s", s_Samples[m_nSample], pyoko_wav_error ());
+		Msg ("Cannot load", s_Samples[m_nSample], pyoko_wav_error ());
 		return;
 	}
 	fl_smp_sel (j);
@@ -475,18 +486,30 @@ void CKernel::SampleLoad (void)
 				bCut ? " - cut short: the sampler's memory is full" : "", bOK ? "" : " - the card could not be read to the end");
 	else
 		m_Logger.Write (FromKernel, LogWarning, "%s: %s", s_Samples[m_nSample], pyoko_wav_error ());
+	if (nFrames > 0)
+	{
+		CString Title, Sub;
+		Title.Format ("Track %d sampler", m_nSlot);
+		Sub.Format ("%u.%02u s from %d kHz%s", nFrames / SAMPLE_RATE, nFrames % SAMPLE_RATE * 100 / SAMPLE_RATE, nRate / 1000,
+			    bCut ? " - cut short" : !bOK ? " - card error" : "");
+		Msg (Title, m_pSmpName[j], Sub);
+	}
+	else Msg ("Cannot load", s_Samples[m_nSample], pyoko_wav_error ());
 }
 
 void CKernel::ProjectSave (void)
 {
-	if (!m_bSD) { m_Logger.Write (FromKernel, LogWarning, "No SD card: cannot save"); return; }
+	if (!m_bSD) { m_Logger.Write (FromKernel, LogWarning, "No SD card: cannot save"); Msg ("SD card", "None", "Projects need one"); return; }
 	f_mkdir ("SD:/pyoko");			// (FR_EXIST when it is there)
 	CString Path;
 	Path.Format ("SD:/pyoko/project%d.pyk", m_nProject);
 	FIL File;
+	CString Title;
+	Title.Format ("Project %d", m_nProject);
 	if (f_open (&File, Path, FA_WRITE | FA_CREATE_ALWAYS) != FR_OK)
 	{
 		m_Logger.Write (FromKernel, LogWarning, "Cannot write %s", (const char *) Path);
+		Msg (Title, "Not saved", "The card cannot be written", m_nProject - 1, 8);
 		return;
 	}
 	CString Name;
@@ -507,17 +530,23 @@ void CKernel::ProjectSave (void)
 	bOK = f_close (&File) == FR_OK && bOK;
 	m_Logger.Write (FromKernel, bOK ? LogNotice : LogWarning, "%s %s: %u KB in %u ms", bOK ? "Saved" : "FAILED to save",
 			(const char *) Path, nTotal / 1024, (CTimer::GetClockTicks () - nStart) / 1000);
+	CString Size;
+	Size.Format ("%u KB on the card", nTotal / 1024);
+	Msg (Title, bOK ? "Saved" : "Not saved", bOK ? (const char *) Size : "The card failed", m_nProject - 1, 8);
 }
 
 void CKernel::ProjectLoad (void)
 {
-	if (!m_bSD) { m_Logger.Write (FromKernel, LogWarning, "No SD card: cannot load"); return; }
+	if (!m_bSD) { m_Logger.Write (FromKernel, LogWarning, "No SD card: cannot load"); Msg ("SD card", "None", "Projects need one"); return; }
+	CString Title;
+	Title.Format ("Project %d", m_nProject);
 	CString Path;
 	Path.Format ("SD:/pyoko/project%d.pyk", m_nProject);
 	FIL File;
 	if (f_open (&File, Path, FA_READ | FA_OPEN_EXISTING) != FR_OK)
 	{
 		m_Logger.Write (FromKernel, LogWarning, "Nothing saved in project slot %d (%s)", m_nProject, (const char *) Path);
+		Msg (Title, "Empty", "Nothing saved there", m_nProject - 1, 8);
 		return;
 	}
 	const unsigned nStart = CTimer::GetClockTicks ();
@@ -534,6 +563,7 @@ void CKernel::ProjectLoad (void)
 	if (!bProject || !pyoko_proj_load_end ())
 	{
 		m_Logger.Write (FromKernel, LogWarning, "%s is not a Pyoko project", (const char *) Path);
+		Msg (Title, "Not a project", "The file there is something else", m_nProject - 1, 8);
 		return;
 	}
 	for (int i = 0; i < 2; i++)
@@ -542,6 +572,7 @@ void CKernel::ProjectLoad (void)
 		m_pSmpName[i] = m_SmpName[i][0] ? m_SmpName[i] : "sample";
 	}
 	AfterLoad ();
+	Msg (Title, pyoko_proj_name (0)[0] ? pyoko_proj_name (0) : "Loaded", bRead ? "Loaded" : "Partly loaded: card error", m_nProject - 1, 8);
 	m_Logger.Write (FromKernel, bRead ? LogNotice : LogWarning, "%s \"%s\" from %s in %u ms%s", bRead ? "Loaded" : "Partly loaded",
 			pyoko_proj_name (0), (const char *) Path, (CTimer::GetClockTicks () - nStart) / 1000,
 			bRead ? "" : " (the card could not be read to the end)");
@@ -784,6 +815,8 @@ void CKernel::HandleKey (char c)
 			for (int s = 1; s <= 8; s++) { CString c; c.Format ("%c", fl_slot_get (s, 8) > 0.5f ? '.' : '0' + s); Mutes.Append (c); }
 			m_Logger.Write (FromKernel, LogNotice, "Track %d %s  (playing: %s)", m_nSlot, fl_slot_get (m_nSlot, 8) > 0.5f ? "muted" : "back", (const char *) Mutes);
 		}
+		pyoko_ui::Show (ScreenPerf, nMs);
+		UiSettings ();
 		return;
 	case '9': case '0':		// performance: the fader towards scene A / B (an eighth a press)
 		fl_perf_set (-1, 0, 0, fl_perf_get (-1, 0, 0) + (c == '0' ? 0.125f : -0.125f));
@@ -792,18 +825,24 @@ void CKernel::HandleKey (char c)
 			char Bar[10]; for (int i = 0; i < 8; i++) Bar[i] = i < n ? '#' : '-'; Bar[8] = 0;
 			m_Logger.Write (FromKernel, LogNotice, "Fader A [%s] B  %d%%", Bar, n * 100 / 8);
 		}
+		pyoko_ui::Show (ScreenPerf, nMs);
+		UiSettings ();
 		return;
 	case '*':			// performance: fill on / off (the steps' FILL conditions)
 		fl_seq_set (0, 9, fl_seq_get (0, 9) > 0.5f ? 0.f : 1.f);
 		m_Logger.Write (FromKernel, LogNotice, "Fill %s", fl_seq_get (0, 9) > 0.5f ? "on" : "off");
+		pyoko_ui::Show (ScreenPerf, nMs);
+		UiSettings ();
 		return;
 	case 'W':			// MIDI: follow its clock (Start / Stop / Continue too) or not
 		fl_midi_set (1, fl_midi_get (1) > 0.5f ? 0.f : 1.f);
 		m_Logger.Write (FromKernel, LogNotice, "MIDI clock: %s", fl_midi_get (1) > 0.5f ? "followed (the tempo comes from it)" : "ignored (own tempo)");
+		Msg ("MIDI clock", fl_midi_get (1) > 0.5f ? "Followed" : "Own tempo", fl_midi_get (1) > 0.5f ? "Start stop and tempo from it" : "Its clock is ignored");
 		return;
 	case 'Q':			// MIDI channels: any plays the track being edited, or channel n plays track n
 		fl_midi_set (2, fl_midi_get (2) > 0.5f ? 0.f : 1.f);
 		m_Logger.Write (FromKernel, LogNotice, "MIDI notes: %s", fl_midi_get (2) > 0.5f ? "channel n plays track n" : "any channel plays the track being edited");
+		Msg ("MIDI notes", fl_midi_get (2) > 0.5f ? "Channel = track" : "Edited track", fl_midi_get (2) > 0.5f ? "Channel n plays track n" : "Any channel plays it");
 		return;
 	case '$':			// projects: the next slot (1..8), ! save to it, @ load it
 		m_nProject = m_nProject % 8 + 1;
@@ -813,8 +852,10 @@ void CKernel::HandleKey (char c)
 			FILINFO Info;
 			const boolean bThere = f_stat (Path, &Info) == FR_OK;
 			m_Logger.Write (FromKernel, LogNotice, "Project slot %d: %s", m_nProject, bThere ? "saved" : "empty");
+			CString Line; Line.Format ("Slot %d", m_nProject);
+			Msg ("Project", Line, bThere ? "Saved there" : "Empty", m_nProject - 1, 8);
 		}
-		else m_Logger.Write (FromKernel, LogNotice, "Project slot %d (no SD card)", m_nProject);
+		else { m_Logger.Write (FromKernel, LogNotice, "Project slot %d (no SD card)", m_nProject); Msg ("SD card", "None", "Projects need one"); }
 		return;
 	case '!':
 		ProjectSave ();

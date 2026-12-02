@@ -31,6 +31,9 @@ void scr_smp_lane (int n, int k, int r, int on);
 void scr_beads_state (int time, int size, int dens, int pitch, int freeze, int in, int out);
 void scr_drum (int v, int n, int k, int r, int on, int model);
 void scr_drum_hit (int v, uint32_t now);
+void scr_perf_state (int mutes, int fill, int fader, int kinds);
+void scr_perf_hit (int s, uint32_t now);
+void scr_msg (int idx, int count, uint32_t now);
 void scr_drum_sel (int v);
 void scr_bass_lane (int n, int k, int r, int on);
 void scr_bass_step (int step, int note);
@@ -550,12 +553,59 @@ void Next (int nDir, unsigned now)
 	// the track's screen, FILTER, TRACK FX, FX, VINYL
 	// (the modal voice and Beads: their screen, FX, VINYL - they have no FILTER)
 	const bool modal = nTrackShown == 6 || nTrackShown == 7;
-	const int kOrder[5] = { TrackScreen (nTrackShown), modal ? ScreenTFx : ScreenFilter, modal ? ScreenFx : ScreenTFx,
-				modal ? ScreenVinyl : ScreenFx, ScreenVinyl };
-	const int n = modal ? 4 : 5;
+	const int kOrder[6] = { TrackScreen (nTrackShown), modal ? ScreenTFx : ScreenFilter, modal ? ScreenFx : ScreenTFx,
+				modal ? ScreenVinyl : ScreenFx, modal ? ScreenPerf : ScreenVinyl, ScreenPerf };
+	const int n = modal ? 5 : 6;
 	int i = 0;
 	for (int k = 0; k < n; k++) if (kOrder[k] == nScreen) i = k;
 	Show (kOrder[(i + nDir + n) % n], now);
+}
+
+// PERFORM: the mutes, the fader, fill, the pattern, the MIDI clock
+void PerfState (void)
+{
+	int mutes = 0, kinds = 0;
+	for (int s = 0; s < 8; s++)
+	{
+		if (fl_slot_get (s + 1, 8) > 0.5f) mutes |= 1 << s;
+		kinds |= ((int) fl_slot_get (s + 1, 0) & 7) << (s * 3);
+	}
+	scr_perf_state (mutes, fl_seq_get (0, 9) > 0.5f ? 1 : 0, Round (fl_perf_get (-1, 0, 0) * 1000.f), kinds);
+}
+void PerfScreen (unsigned now)
+{
+	static const char *const kPat = "ABCD";
+	char sub[48], *p = sub;
+	p = Cat (p, "PATTERN "); char c[2] = { kPat[(int) fl_pat_get (0) & 3], 0 }; p = Cat (p, c);
+	if (fl_pat_get (1) >= 0.f) { char n[4] = { ' ', '>', kPat[(int) fl_pat_get (1) & 3], 0 }; p = Cat (p, n); }
+	if (fl_pat_get (2) > 0.5f) p = Cat (p, " CHAIN");
+	int muted = 0;
+	for (int s = 1; s <= 8; s++) if (fl_slot_get (s, 8) > 0.5f) muted++;
+	if (muted) { p = Cat (p, "  "); p = Int (p, muted); p = Cat (p, " MUTED"); }
+	MText (0, "PERFORM"); MText (1, sub);
+	char f[8], *q = f; q = Int (q, Round (fl_perf_get (-1, 0, 0) * 100.f)); Cat (q, "%");
+	Foot (0, "FAD", f);
+	Foot (1, "FIL", fl_seq_get (0, 9) > 0.5f ? "ON" : "OFF");
+	Foot (2, "MID", fl_midi_get (2) > 0.5f ? "CH" : "TRK");
+	if (fl_midi_get (1) > 0.5f) { if (fl_midi_get (9) > 0.5f) FootInt (3, "CLK", Round (fl_midi_get (8))); else Foot (3, "CLK", "WAIT"); }
+	else Foot (3, "CLK", "OWN");
+	// the second line: how many muted, the pattern, how many controls each scene holds
+	int nA = 0, nB = 0;
+	for (int i = 0; i < 24; i++) { if (fl_perf_get (0, i, 0) > 0.f) nA++; if (fl_perf_get (1, i, 0) > 0.f) nB++; }
+	FootInt (4, "MUT", muted);
+	char pt[2] = { kPat[(int) fl_pat_get (0) & 3], 0 }; Foot (5, "PAT", pt);
+	FootInt (6, "SCA", nA); FootInt (7, "SCB", nB);
+	PerfState ();
+	(void) now;
+}
+
+void Message (const char *pTitle, const char *pLine, const char *pSub, int nIndex, int nCount, unsigned now)
+{
+	char b[48];
+	Upper (b, pTitle ? pTitle : "", 15); Copy (b); scr_str (2);
+	Upper (b, pLine ? pLine : "", 39); Copy (b); scr_str (12);
+	Upper (b, pSub ? pSub : "", 39); Copy (b); scr_str (13);
+	scr_msg (nIndex, nCount, now);
 }
 
 void Settings (const TUiState &S, unsigned now)
@@ -580,6 +630,7 @@ void Settings (const TUiState &S, unsigned now)
 	case ScreenTFx: TFxScreen (S, now); break;
 	case ScreenSteps: StepsScreen (S, now); break;
 	case ScreenLfo: LfoScreen (S, now); break;
+	case ScreenPerf: PerfScreen (now); break;
 	case ScreenModal: ModalScreen (now); break;
 	case ScreenBeads: BeadsScreen (now); break;
 	default: FxScreens (now); break;
@@ -610,6 +661,16 @@ void Live (const TUiState &S, unsigned now)
 	}
 	scr_bass_cur (ti[bO + 2] > 0.5f ? (int) ti[bO + 1] : -1);
 	if (nScreen == ScreenBeads || nScreen == ScreenFx) BeadsState ();	// its levels
+	if (nScreen == ScreenPerf)		// the tracks lighting as they play; the fader / mutes MIDI may move
+	{
+		static unsigned nTrig[8];
+		for (int s = 0; s < 8; s++)
+		{
+			const unsigned t = (unsigned) fl_slot_get (s + 1, 9);
+			if (t != nTrig[s]) { nTrig[s] = t; scr_perf_hit (s, now); }
+		}
+		PerfState ();
+	}
 	if (nScreen == ScreenLfo)		// the LFOs' outputs, scrolling
 		scr_lfo_push (Round (fl_lfo_get (S.nSlot, 0, 7) * 100.f), Round (fl_lfo_get (S.nSlot, 1, 7) * 100.f),
 			      fl_lfo_get (S.nSlot, 0, 0) >= 0.f ? 1 : 0, fl_lfo_get (S.nSlot, 1, 0) >= 0.f ? 1 : 0);

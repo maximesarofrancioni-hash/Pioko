@@ -24,8 +24,8 @@
 const theme_t *T = &EMBER;          /* the theme of the frame being drawn (ui_boot.c reads it) */
 uint32_t ui_chord_flash;
 
-enum { SCR_FL_HOME, SCR_FL_FILTER, SCR_FL_EUCLID, SCR_FL_VINYL, SCR_FL_WAVE, SCR_FL_ENV, SCR_FL_LFO, SCR_FL_WFLT, SCR_FL_PLAY, SCR_FL_SHIFT, SCR_FL_MARBLES, SCR_FL_BEADS, SCR_FL_MATRIX, SCR_FL_SAMPLER, SCR_FL_FX, SCR_FL_SAMP_AMP, SCR_FL_DRUMS, SCR_FL_BASS, SCR_FL_MODAL, SCR_FL_TFX, SCR_FL_STEPS, SCR_FL_TLFO, SCR_FL_N };
-enum { POP_OFF, POP_FL_KNOB, POP_FL_MODEL };
+enum { SCR_FL_HOME, SCR_FL_FILTER, SCR_FL_EUCLID, SCR_FL_VINYL, SCR_FL_WAVE, SCR_FL_ENV, SCR_FL_LFO, SCR_FL_WFLT, SCR_FL_PLAY, SCR_FL_SHIFT, SCR_FL_MARBLES, SCR_FL_BEADS, SCR_FL_MATRIX, SCR_FL_SAMPLER, SCR_FL_FX, SCR_FL_SAMP_AMP, SCR_FL_DRUMS, SCR_FL_BASS, SCR_FL_MODAL, SCR_FL_TFX, SCR_FL_STEPS, SCR_FL_TLFO, SCR_FL_PERF, SCR_FL_N };
+enum { POP_OFF, POP_FL_KNOB, POP_FL_MODEL, POP_FL_MSG };
 enum { ENTER_MS = 140, HOLD_MS = 800, EXIT_MS = 110, BINS = 64 };
 
 static uint16_t fb[W * H];
@@ -91,6 +91,8 @@ static struct {
     /* popup */
     int pop, pop_t0, pop_last, pop_touch, pop_seen, kpos;
     char kname[16], kval[16], kunit[8];
+    char msg[40], msg2[40]; int msg_idx, msg_cnt;      /* the message popup: kname its title, then these */
+    int pf_mutes, pf_fill, pf_fader, pf_kinds; uint32_t pf_t[8];   /* PERFORM */
     /* frame pacing */
     int theme_drawn, drawn_any;
     uint32_t drawn, boot_t0;
@@ -100,7 +102,7 @@ static struct {
 /* ---------------------------------------------------------------- chrome */
 static void status(uint32_t now)
 {
-    static const char *const NAMES[SCR_FL_N] = { "", "", "", "VINYL", "WAVE", "ENV", "TIDES", "FILTER", "SEQ", "SHIFT", "MARBLES", "BEADS", "MATRIX", "SAMPLER", "FX", "AMP", "DRUMS", "BASS", "MODAL", "TRACK FX", "STEPS", "LFO" };
+    static const char *const NAMES[SCR_FL_N] = { "", "", "", "VINYL", "WAVE", "ENV", "TIDES", "FILTER", "SEQ", "SHIFT", "MARBLES", "BEADS", "MATRIX", "SAMPLER", "FX", "AMP", "DRUMS", "BASS", "MODAL", "TRACK FX", "STEPS", "LFO", "PERFORM" };
     char b[16];
     gfx_rect(0, 0, W, 7, T->bg);
     snprintf(b, sizeof b, "%02d", M.screen + 1); gfx_text(b, 2, 1, T->dim, 1);
@@ -737,6 +739,38 @@ static void scr_tlfo(void)
     mod_foot();
 }
 
+/* PERFORM: the eight tracks (muted ones struck out, each lighting as it plays), the fader between scenes A and B */
+static void scr_perf(uint32_t now)
+{
+    static const char *const KIND[7] = { "---", "OSC", "SMP", "DRM", "BAS", "MOD", "BDS" };
+    mod_head();
+    const int top = GT - 4, tw = 17, th = 23;
+    for (int s = 0; s < 8; s++) {
+        const int x = 3 + s * 18, k = (M.pf_kinds >> (s * 3)) & 7;
+        const bool mute = (M.pf_mutes >> s) & 1, hit = !mute && k && (int32_t)(now - M.pf_t[s]) < 120;
+        char n[2] = { (char)('1' + s), 0 };
+        if (hit) gfx_rect(x, top, tw, th, T->accent);
+        else gfx_frame(x, top, tw, th, mute || !k ? T->line : T->dim);
+        const uint16_t c = hit ? T->bg : mute || !k ? T->line : T->ink;
+        gfx_text(n, x + (tw - gfx_text_w(n, 2)) / 2 + 1, top + 3, c, 2);
+        gfx_text(KIND[k > 6 ? 0 : k], x + (tw - gfx_text_w(KIND[k > 6 ? 0 : k], 1)) / 2 + 1, top + 15, hit ? T->bg : mute ? T->line : T->dim, 1);
+        if (mute) gfx_line(x + 2, top + th - 3, x + tw - 3, top + 2, T->dim, false);
+    }
+    /* the fader: A, its eighths, the part swept, the thumb, B */
+    const int fy = top + th + 12, x0 = 14, x1 = W - 15, pos = x0 + (x1 - x0) * (M.pf_fader < 0 ? 0 : M.pf_fader > 1000 ? 1000 : M.pf_fader) / 1000;
+    gfx_text("A", 4, fy - 2, M.pf_fader < 500 ? T->ink : T->dim, 1);
+    gfx_text("B", XR - gfx_text_w("B", 1), fy - 2, M.pf_fader >= 500 ? T->ink : T->dim, 1);
+    gfx_rect(x0, fy, x1 - x0, 1, T->line);
+    for (int i = 0; i <= 8; i++) gfx_rect(x0 + (x1 - x0) * i / 8, fy - 2, 1, 5, T->line);
+    if (pos > x0) gfx_rect(x0, fy - 1, pos - x0, 3, T->ink);
+    gfx_rect(pos - 2, fy - 6, 5, 13, T->accent);
+    if (M.pf_fill) {                                   /* FILL: a lit tag */
+        gfx_rect(XR - 24, 11, 24, 9, T->accent);
+        gfx_text("FILL", XR - 22, 13, T->bg, 1);
+    }
+    mod_foot();
+}
+
 /* TRACK FX: the slot's chain - its two inserts as boxes (the type, its three controls as bars), then its level,
  * pan and the two sends */
 static void scr_tfx(void)
@@ -1120,12 +1154,13 @@ static void scr_term(uint32_t bt)
 static int32_t pop_progress(uint32_t now)
 {
     int32_t since = (int32_t)(now - (uint32_t)M.pop_last);
-    if (since < HOLD_MS) {
+    const int32_t hold = M.pop == POP_FL_MSG ? 1900 : HOLD_MS;      /* a message stays to be read */
+    if (since < hold) {
         int32_t d = (int32_t)(now - (uint32_t)M.pop_t0);
         d = d < 0 ? 0 : d > ENTER_MS ? ENTER_MS : d;
         return ui_ease_out(d * 32768 / ENTER_MS);
     }
-    int32_t d = since - HOLD_MS;
+    int32_t d = since - hold;
     return d >= EXIT_MS ? -1 : 32768 - ui_ease_in(d * 32768 / EXIT_MS);
 }
 
@@ -1140,7 +1175,25 @@ static void overlay(uint32_t now, int32_t dt)
     int ox = (6 * (32768 - p) + 16384) >> 15;
     char b[32];
     gfx_rect(0, 8, W, FOOT_Y - 8, T->bg);
-    if (M.pop == POP_FL_MODEL) {                       /* like the effect popup: number, name, "MODEL n OF m", dots */
+    if (M.pop == POP_FL_MSG) {                         /* a message: its title, a line as big as fits, a line under it */
+        gfx_text(M.kname, 6 + ox, 13, T->dim, 1);
+        int sc = 3; while (sc > 1 && 6 + gfx_text_w(M.msg, sc) > W - 4) sc--;
+        gfx_text(M.msg, 6 + ox, 23, T->ink, sc);
+        const int y2 = 23 + 5 * sc + 6;
+        gfx_text(M.msg2, 6 + ox, y2, T->accent, 1);
+        if (M.msg_cnt > 0) {                           /* where it is among its kind: cells, or a bar for many */
+            const int y = y2 + 14, w = W - 12;
+            if (M.msg_cnt <= 32) {
+                const int cw = w / M.msg_cnt > 9 ? 9 : w / M.msg_cnt;
+                for (int i = 0; i < M.msg_cnt; i++)
+                    gfx_rect(6 + ox + i * cw, y, cw - 2 > 1 ? cw - 2 : 1, 5, i == M.msg_idx ? T->accent : T->line);
+            } else {
+                gfx_rect(6 + ox, y + 2, w, 1, T->line);
+                const int x = 6 + ox + (w - 3) * M.msg_idx / (M.msg_cnt - 1);
+                gfx_rect(x, y, 3, 5, T->accent);
+            }
+        }
+    } else if (M.pop == POP_FL_MODEL) {                       /* like the effect popup: number, name, "MODEL n OF m", dots */
         snprintf(b, sizeof b, "%d", M.filter + 1);
         int nx = 6 + gfx_text_w(b, 9) + 6;
         gfx_text(b, 6 + ox, 16, tk(1), 9);
@@ -1247,6 +1300,17 @@ API void scr_tides_push(int a, int b, int c, int d) { int i = M.td_n & 127; M.td
 API void scr_drum(int v, int n, int k, int r, int on, int model)
 { if (v < 0 || v > 3) return; M.dr_n[v] = n; M.dr_k[v] = k; M.dr_r[v] = r; M.dr_on[v] = on; M.dr_model[v] = model; }
 API void scr_drum_hit(int v, uint32_t now) { if (v >= 0 && v < 4) M.dr_t[v] = now; }
+/* PERFORM: mutes (bit s: track s + 1), fill, the fader 0..1000, each track's machine (3 bits a track); a track's trig */
+API void scr_perf_state(int mutes, int fill, int fader, int kinds) { M.pf_mutes = mutes; M.pf_fill = fill; M.pf_fader = fader; M.pf_kinds = kinds; }
+API void scr_perf_hit(int s, uint32_t now) { if (s >= 0 && s < 8) M.pf_t[s] = now; }
+/* the message popup: its title (scr_str 2), its line (12) and the line under it (13) set first; where it is among
+ * count of its kind (count 0: none shown) */
+API void scr_msg(int idx, int count, uint32_t now)
+{
+    M.msg_idx = idx; M.msg_cnt = count;
+    if (M.pop == POP_FL_MSG) M.pop_last = (int)now;
+    else { M.pop = POP_FL_MSG; M.pop_t0 = M.pop_last = (int)now; }
+}
 API void scr_drum_sel(int v) { M.dr_sel = v; }
 API void scr_bass_lane(int n, int k, int r, int on) { M.bs_n = n; M.bs_k = k; M.bs_r = r; M.bs_on = on; }
 API void scr_modal(int model, int bow, int blow, int strike, int geo, int bright, int damp, int pos, int space)
@@ -1277,6 +1341,7 @@ API const char *scr_theme_name(int i) { return THEMES[(unsigned)i % N_THEMES]->n
 /* string from sbuf: 0 family, 1 variant, 2 knob name, 3 knob value, 4 knob unit, 5 wave preset, 6 wave osc mode, 7 wave info */
 API void scr_str(int which)
 {
+    if (which == 12 || which == 13) { char *m = which == 12 ? M.msg : M.msg2; strncpy(m, sbuf, sizeof M.msg - 1); m[sizeof M.msg - 1] = 0; return; }
     char *d = which == 0 ? M.fam : which == 1 ? M.var : which == 2 ? M.kname : which == 3 ? M.kval : which == 4 ? M.kunit
             : which == 5 ? M.w_name : which == 6 ? M.w_mode : which == 8 ? M.l_shape : which == 9 ? M.p_group : which == 10 ? M.e_sub : which == 11 ? M.chords : M.w_info;
     size_t n = which <= 1 ? sizeof M.fam : which == 4 ? sizeof M.kunit : which == 8 ? sizeof M.l_shape : which == 9 ? sizeof M.p_group : which == 10 ? sizeof M.e_sub : which == 11 ? sizeof M.chords : which >= 5 ? sizeof M.w_name : sizeof M.kname;
@@ -1401,6 +1466,7 @@ API int scr_frame(uint32_t now)
         case SCR_FL_TFX: scr_tfx(); break;
         case SCR_FL_STEPS: scr_steps(); break;
         case SCR_FL_TLFO: scr_tlfo(); break;
+        case SCR_FL_PERF: scr_perf(now); break;
         default: scr_wave(now); break;
         }
         status(now);

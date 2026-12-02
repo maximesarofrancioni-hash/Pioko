@@ -7,7 +7,7 @@
 // the screens (fl_ui.c's numbers); ScreenTrack: the edited track's own (SEQ, SAMPLER, DRUMS, BASS, MODAL or BEADS)
 enum TPyokoScreen { ScreenTrack = -1, ScreenVinyl = 3, ScreenFilter = 7, ScreenSeq = 8, ScreenSampler = 13,
 		    ScreenFx = 14, ScreenDrums = 16, ScreenBass = 17, ScreenModal = 18,
-		    ScreenBeads = 11, ScreenTFx = 19, ScreenSteps = 20, ScreenLfo = 21 };
+		    ScreenBeads = 11, ScreenTFx = 19, ScreenSteps = 20, ScreenLfo = 21, ScreenPerf = 22 };
 
 struct TUiState
 {
@@ -31,6 +31,9 @@ void Next (int nDir, unsigned nNowMs);		// cycles the track's screen, FILTER, FX
 void Settings (const TUiState &S, unsigned nNowMs);	// after a key: strings, footers, the filter graph
 void Live (const TUiState &S, unsigned nNowMs);	// every frame: clock, hits, positions, gain reduction
 bool Frame (unsigned nNowMs);			// draws when due; true if the frame changed
+// a message over the screen for two seconds: a title, a line as big as fits, a line under it, and where it is among
+// nCount of its kind (cells; 0: none) - a project slot, a sample on the card, a MIDI device
+void Message (const char *pTitle, const char *pLine, const char *pSub, int nIndex, int nCount, unsigned nNowMs);
 const uint16_t *Framebuffer (void);		// W x H RGB565, as the panel takes it (big-endian bytes)
 int Width (void);
 int Height (void);

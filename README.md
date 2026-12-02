@@ -207,6 +207,13 @@ d / D      Vinyl wow -/+ 8              C        Vinyl compressor: firmware / re
 
 ### Display (ESP32-S3 AMOLED)
 
+PERFORM (Tab cycles to it; `Z`, `9` / `0` and `*` show it): the eight tracks as tiles that light as they play (a
+muted one struck out), the fader between scenes A and B, FILL, the pattern, and in the footer the fader, fill, how
+MIDI notes are routed and its clock, the mutes and how many controls each scene holds. Project slots, the sample
+browser, a sample loaded, MIDI devices and settings show as a message over the screen for two seconds: a title, a
+name as large as fits, a line under it, and where it is among its kind (the eight slots as cells, the card's samples
+as a bar).
+
 A Waveshare **ESP32-S3-Touch-AMOLED-2.41**, V2 board (PCB marked Rev2.0; V1 boards are wired differently), shows the
 page's screens at 4x on its 600 x 450 AMOLED. The Pi draws them (the page's `web/screen/fl_ui.c` on open-mpk4's
 `gfx.c`, fed by `src/screens.cpp`) on the 150 x 112 canvas, 30 times a second, and sends the rows that changed over
