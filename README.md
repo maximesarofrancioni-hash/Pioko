@@ -385,24 +385,20 @@ taskbar.
 The browser version runs the same engine as the Pi, with the display and every control on the page, laid out as the
 signal path above (eight tracks into the Vinyl Sim).
 
-Each track's VCF is two sst-filters models (any of 27, `synth/sst_filter.cpp`) in series or parallel. On the osc440
-tracks they sit in each voice (filter 1 in its SVF's place, filter 2 in its ladder's, with envelope 1, key tracking and
-the matrix); on the others they filter the track's output, with their own filter envelope. Each track picks its
-sequencer: its own Euclidean pattern, Marbles or the shift register (see [the tracks](#pyoko-ぴょこ)). The header's
-Track switch (1-8) picks the track, and the menu next to it its machine; SEQ, GEN, FILTER and ENV show what that
-machine has: osc440 A and sampler A their full pages, the others their own panels (the drums' voices, the bass, the
-sampler, the osc440's preset, the modal voice's exciter and resonator - its FILTER page is its resonator - and Beads'
-input, seeds and lane, its knobs the FX page's). The FX page holds the track's two inserts, level, pan and sends, the
-reverb and the delay, Beads and the Vinyl Sim; its encoders are the inserts' controls and the sends, its screen
-TRACK FX. SEQ holds the scene buttons and the song's chords: a scene loads in the engine and the page reads every value back.
-
-Page keys, left to right: SEQ | GEN | VCF (FILTER) | AMP (ENV) | MOD (TIDES, MATRIX, LFO) | FX. SEQ and GEN are one page
-each, for whatever the track uses: GEN shows the track's machine (the osc440 pages - the same for
-osc440 A and B, each keeping its own settings - the sampler's, or the drums', bass's, modal voice's or Beads' panel);
-SEQ the scenes, the chords, the patterns (A-D, the chain, Copy to, Clear) and the track's lane, with Marbles, the shift register or the step grid under it when one
-of them plays the track (the display and the encoders follow). The grid: click a step to put a trig there or take it
-away and to edit it - its note (or voices, slice), velocity, length, micro-timing, condition, retrigs and four
-parameter locks, each picked from the machine's controls and starting at the value it has now. The header holds tempo, swing and the track.
+The page is laid out as the instrument will be: a front plate and a 16 x 8 RGB grid beside it. The plate's sections,
+in signal order, each have a few dedicated encoders acting on the track being edited and a triangle key that shows
+that section's page on the display: SEQ (tempo, swing), SOURCE (three controls that follow the track's machine - wave,
+wave envelope, tune on osc440; start, end, pitch on the sampler; tune, tone, decay on the drums...; SHIFT + its
+triangle: the next machine), FILTER (cutoff, resonance, drive or envelope), AMP (attack, decay), MOD (LFO 1 rate and
+depth; the triangle steps through LFO, TIDES and the matrix), FX (reverb and delay sends) and OUT (level, pan; the
+triangle: the Vinyl Sim). Under the display four screen encoders reach the rest of the page shown - its line 1, or its
+line 2 after the bank key (or a double click). TRANSPORT holds PLAY, SHIFT and the eight tracks; PERFORM the A / B
+fader. The grid's keys pick its mode: STEPS (a row per track in its colour, 16 steps, the playheads; tap a step to
+put a trig there - a track still on its lane starts from it; SHIFT + a row edits that track), TRACK (the track's 64
+steps; the selected step's velocity, note or drum voices, retrigs and condition; the tracks, length and speed),
+PERFORM (mutes, patterns A-D, the chain, fill held, the fader as 16 pads, the eight scenes, the tracks) and KEYS
+(the track played from the grid, rows a fourth apart, SHIFT an octave up). The top bar loads samples, opens and
+saves projects and holds the settings.
 
 The display is 150 x 112, shown at 4x on a 600 x 450 AMOLED. Its footer has two parameter lines: line 1 is what
 the four front panel encoders turn on the current page, line 2 the four encoders under the screen (the page maps eight

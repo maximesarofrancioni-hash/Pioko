@@ -186,22 +186,82 @@ dialog#settings h3{margin:14px 0 4px;font:700 15px/1 "Barlow Condensed",sans-ser
 .srow .vol{display:flex;align-items:center;gap:10px}.srow output{font:600 16px Barlow,sans-serif;font-variant-numeric:tabular-nums;min-width:64px;text-align:right}
 .srow select{width:100%}.srow .seg button{flex:1;padding:0 6px}.srow .seg{display:flex}
 .sfoot{display:flex;justify-content:space-between;gap:10px;margin-top:18px}
+
+/* ---- the front plate and the grid: sections outlined on the plate, each its encoders and a page key (the triangle) */
+.topbar{max-width:1500px;margin:0 auto;display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;padding:10px clamp(10px,2vw,24px) 0}
+.topbar .brand{font:700 22px "Barlow Condensed",sans-serif;letter-spacing:.02em}.topbar .tmsg{color:var(--mute);font-size:14px}
+.topbar button{min-height:38px;font-size:15px;padding:0 12px}
+.rig{max-width:1500px;margin:10px auto 24px;padding:0 clamp(10px,2vw,24px);display:grid;grid-template-columns:minmax(0,1fr) minmax(300px,520px);gap:16px;align-items:start}
+@media(max-width:1180px){.rig{grid-template-columns:minmax(0,1fr)}}
+.fp{background:var(--plate);border-radius:14px;padding:clamp(10px,1.6vw,20px);box-shadow:inset 0 1px 0 light-dark(#fff,#3a3e44),0 10px 30px rgba(0,0,0,.18)}
+.fp-secs{display:flex;flex-wrap:wrap;gap:10px}
+.fp-sec{border:1.5px solid color-mix(in srgb,var(--ink) 30%,transparent);border-radius:7px;padding:6px 8px 4px;flex:1 1 auto;min-width:0}
+.fp-h{display:flex;align-items:center;gap:6px;font:700 13px/1 "Barlow Condensed",sans-serif;letter-spacing:.14em;color:var(--ink);min-height:24px}
+.fp-h .fp-sub{font-weight:600;letter-spacing:.04em;color:var(--mute);margin-left:auto;font-size:12px}
+.fpb{all:unset;cursor:pointer;width:24px;height:22px;display:inline-grid;place-items:center;border-radius:4px;border:1px solid #000;
+ background:linear-gradient(light-dark(#3b3f44,#2a2d31),light-dark(#26292d,#191b1e));box-shadow:inset 0 1px 0 #55595f}
+.fpb b{width:0;height:0;border-left:7px solid color-mix(in srgb,var(--led) 30%,#000);border-top:5px solid transparent;border-bottom:5px solid transparent;margin-left:2px}
+.fpb.on b{border-left-color:var(--led);filter:drop-shadow(0 0 4px var(--led))}
+.fpb:focus-visible{outline:3px solid var(--led);outline-offset:2px}.fpb:active{transform:translateY(1px)}
+.fp-kn{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(54px,72px);gap:2px;justify-content:start}
+.fp .enc{padding:2px 0}.fp .enc svg{max-width:58px}.fp .enc .legend{font-size:12px;letter-spacing:.04em;text-transform:uppercase;color:var(--mute)}.fp .enc output{font-size:13px;white-space:nowrap}
+.fp .enc.dim{opacity:.35;pointer-events:none}
+.fp-mid{display:grid;grid-template-columns:minmax(150px,190px) minmax(0,560px) minmax(170px,1fr);gap:10px;margin-top:10px;align-items:start}
+.fp-mid .fp-scr{grid-column:2}.fp-mid .fp-fad{grid-column:3;grid-row:1}
+.fp-mid .disp{grid-column:2;grid-row:1;margin:0;max-width:none}
+@media(max-width:820px){.fp-mid{grid-template-columns:minmax(0,1fr)}.fp-mid>*{grid-column:1!important;grid-row:auto!important}}
+.fp-keys{display:flex;gap:8px;margin:4px 0 8px}
+.fpk{all:unset;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:4px;width:56px}
+.fpk i{display:block;width:100%;height:40px;border-radius:6px;border:1px solid #000;position:relative;background:linear-gradient(light-dark(#3b3f44,#2a2d31),light-dark(#26292d,#191b1e));box-shadow:inset 0 1px 0 #55595f}
+.fpk i::after{content:'';position:absolute;top:6px;left:50%;width:14px;height:4px;margin-left:-7px;border-radius:2px;background:color-mix(in srgb,var(--led) 28%,#000)}
+.fpk.on i::after{background:var(--led);box-shadow:0 0 8px var(--led)}
+.fpk span{font:700 12px/1 "Barlow Condensed",sans-serif;letter-spacing:.1em}
+.fpk:focus-visible i{outline:3px solid var(--led);outline-offset:2px}.fpk:active i{transform:translateY(1px)}
+.fp-trk{display:grid;grid-template-columns:repeat(4,1fr);gap:4px}
+.fp-trk button{all:unset;cursor:pointer;font:700 12px/1 "Barlow Condensed",sans-serif;text-align:center;padding:5px 0 4px;border-radius:4px;border:1px solid color-mix(in srgb,var(--ink) 25%,transparent);color:var(--mute)}
+.fp-trk button.on{color:#000;background:var(--tc);border-color:var(--tc)}.fp-trk button:focus-visible{outline:3px solid var(--led);outline-offset:1px}
+.fp-se{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px}
+.fp-bk{margin-left:auto;color:var(--mute);font-size:12px;letter-spacing:.08em}
+.fp-fader{display:flex;align-items:center;gap:8px;padding:12px 2px 10px;font:700 14px "Barlow Condensed",sans-serif}
+.fp-fader input{flex:1;accent-color:var(--led);min-width:0;height:28px}
+/* the grid: a separate box, 16 x 8 RGB pads */
+.gd{background:light-dark(#2b2d30,#141517);border-radius:14px;padding:clamp(10px,1.6vw,16px);box-shadow:0 10px 30px rgba(0,0,0,.25),inset 0 1px 0 #3a3d42}
+.gd-pads{display:grid;grid-template-columns:repeat(16,minmax(0,1fr));gap:clamp(2px,.5vw,5px);touch-action:none;user-select:none;-webkit-user-select:none}
+.gd-pads button{all:unset;aspect-ratio:1;border-radius:4px;cursor:pointer;--l:0;--c:#888;
+ background:color-mix(in srgb,var(--c) calc(var(--l) * 100%),#1f2124);box-shadow:inset 0 1px 0 #ffffff14,0 0 calc(var(--l) * 12px) color-mix(in srgb,var(--c) calc(var(--l) * 70%),transparent)}
+.gd-pads button:focus-visible{outline:2px solid #fff;outline-offset:1px}
+.gd-keys{display:flex;gap:6px;margin-top:10px}.gd-keys button{flex:1;min-height:34px;font-size:13px;letter-spacing:.08em;background:#25272b;color:#c8cbd0;border-color:#000}
+.gd-keys button.on{background:#e7e9eb;color:#111}
+.gd-help{color:#8a8f96;font-size:13px;margin:8px 2px 0;min-height:2.6em}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
 </head>
 <body>
-<div class="plate">
- <header>
-  <h1>Pyoko <span lang="ja">ぴょこ</span><small>sst-filters · osc440 · sampler · Plaits · Elements · Marbles · Tides · Beads · Rings · SP-303 Vinyl Sim</small></h1>
-  <button id="play" aria-pressed="false"><i></i><span>Play</span></button>
-  <div class="stepw"><span class="legend">Tempo</span><div class="step"><button data-tempo="-1" aria-label="Tempo down">−</button><span id="tempo">120 BPM</span><button data-tempo="1" aria-label="Tempo up">+</button></div></div>
-  <div class="stepw"><span class="legend">Swing</span><div class="step"><button data-swing="-2" aria-label="Swing down">−</button><span id="swing">50%</span><button data-swing="2" aria-label="Swing up">+</button></div></div>
-  <div class="row-break" aria-hidden="true"></div>
-  <div class="stepw"><span class="legend">Track</span><span class="seg" id="track"></span></div>
-  <span class="sp"></span><button id="setb" aria-haspopup="dialog">Settings</button>
-  <div class="row-break" aria-hidden="true"></div>
-  <div class="stepw"><span class="legend">Machine</span><span class="seg" id="mach"><button data-v="1">Osc</button><button data-v="2">Sampler</button><button data-v="3">Drums</button><button data-v="4">Bass</button><button data-v="5">Modal</button><button data-v="6">Beads</button></span></div>
- </header>
+<div class="topbar"><span class="brand">Pyoko <span lang="ja">ぴょこ</span></span><span id="msg" class="tmsg" aria-live="polite"></span><span class="sp"></span>
+ <button id="t-load">Load sample…</button><button id="t-open">Open…</button><button id="t-save">Save…</button><button id="t-set" aria-haspopup="dialog">Settings</button></div>
+<main class="rig">
+ <div class="fp" id="fp" aria-label="Front plate">
+  <div class="fp-secs" id="fpsecs"></div>
+  <div class="fp-mid">
+   <div class="fp-tr">
+    <div class="fp-sec fp-trs"><div class="fp-h"><span>TRANSPORT</span></div>
+     <div class="fp-keys"><button class="fpk" id="fp-play" aria-pressed="false"><i></i><span>PLAY</span></button><button class="fpk" id="fp-shift" aria-pressed="false"><i></i><span>SHIFT</span></button></div>
+     <div class="fp-trk" id="fptrk" aria-label="Track"></div></div>
+   </div>
+   <div class="disp fp-disp">
+  <div class="bezel"><canvas id="scr" width="150" height="112" role="img" aria-label="600 x 450 AMOLED display"></canvas></div>
+ </div>
+   <div class="fp-sec fp-scr"><div class="fp-h"><span>SCREEN</span><button class="fpb" id="fp-bank" aria-label="Screen encoders: the other line of parameters"><b></b></button><span class="fp-bk" id="fpbank">LINE 1</span></div><div class="fp-se" id="fpse"></div></div>
+   <div class="fp-sec fp-fad"><div class="fp-h"><span>PERFORM</span></div>
+    <div class="fp-fader"><span>A</span><input type="range" id="fp-fader" min="0" max="1000" value="0" aria-label="Performance fader, scene A to scene B"><span>B</span></div></div>
+  </div>
+ </div>
+ <div class="gd" aria-label="16 x 8 grid">
+  <div class="gd-pads" id="gdpads" role="grid"></div>
+  <div class="gd-keys" id="gdkeys"><button data-g="steps" class="on">STEPS</button><button data-g="track">TRACK</button><button data-g="perf">PERFORM</button><button data-g="keys">KEYS</button></div>
+  <p class="gd-help" id="gdhelp"></p>
+ </div>
+</main>
  <dialog id="settings" aria-labelledby="set-h">
   <h2 id="set-h">Settings</h2>
   <h3>Audio</h3>
@@ -220,10 +280,19 @@ dialog#settings h3{margin:14px 0 4px;font:700 15px/1 "Barlow Condensed",sans-ser
   <div class="srow"><span class="legend">Page</span><span class="seg" id="s-pth"><button data-v="auto">Auto</button><button data-v="light">Light</button><button data-v="dark">Dark</button></span></div>
   <div class="sfoot"><button id="s-reset">Reset</button><button id="s-done">Done</button></div>
  </dialog>
+<div class="plate" id="legacy" hidden>
+ <header>
+  <h1>Pyoko <span lang="ja">ぴょこ</span><small>sst-filters · osc440 · sampler · Plaits · Elements · Marbles · Tides · Beads · Rings · SP-303 Vinyl Sim</small></h1>
+  <button id="play" aria-pressed="false"><i></i><span>Play</span></button>
+  <div class="stepw"><span class="legend">Tempo</span><div class="step"><button data-tempo="-1" aria-label="Tempo down">−</button><span id="tempo">120 BPM</span><button data-tempo="1" aria-label="Tempo up">+</button></div></div>
+  <div class="stepw"><span class="legend">Swing</span><div class="step"><button data-swing="-2" aria-label="Swing down">−</button><span id="swing">50%</span><button data-swing="2" aria-label="Swing up">+</button></div></div>
+  <div class="row-break" aria-hidden="true"></div>
+  <div class="stepw"><span class="legend">Track</span><span class="seg" id="track"></span></div>
+  <span class="sp"></span><button id="setb" aria-haspopup="dialog">Settings</button>
+  <div class="row-break" aria-hidden="true"></div>
+  <div class="stepw"><span class="legend">Machine</span><span class="seg" id="mach"><button data-v="1">Osc</button><button data-v="2">Sampler</button><button data-v="3">Drums</button><button data-v="4">Bass</button><button data-v="5">Modal</button><button data-v="6">Beads</button></span></div>
+ </header>
 
- <div class="disp">
-  <div class="bezel"><canvas id="scr" width="150" height="112" role="img" aria-label="600 x 450 AMOLED display"></canvas></div>
- </div>
  <div class="panel" aria-label="Encoders">
   <div class="prow"><span class="plbl">Front panel · line 1</span><div class="pk" id="pk0"></div></div>
   <div class="prow"><span class="plbl">Under the screen · line 2</span><div class="pk" id="pk1"></div></div>
@@ -443,7 +512,7 @@ dialog#settings h3{margin:14px 0 4px;font:700 15px/1 "Barlow Condensed",sans-ser
   <p class="note">In signal order: the track's two inserts, its level and pan, then its output - the master or a bus, which sums its tracks through two inserts of its own, its level and pan - and its sends to the reverb (Mutable Instruments Rings'), the tempo-synced delay and the chorus; Beads, a track of its own, on the mix, a track or the external input; then the master: the sends' returns, its compressor, the limit and the SP-303's Vinyl Sim (decoded from its firmware, run in an emulation of its effects DSP at 44.1 kHz; the Reconstructed compressor is a fitted model). The samplers resample the tracks mixed so far, before the buses.</p>
  </section>
  <div class="bottom">
-  <p class="foot"><span id="msg"></span> The page keys pick the screen.
+  <p class="foot"> The page keys pick the screen.
    Display: open-mpk4 firmware <code>gfx.c</code> + boot with Pyoko's screens. Sound: osc440 with sst-filters, the sampler, and Mutable Instruments Marbles, Tides 2 and Beads (MIT, unmodified) in WebAssembly, then the SP-303 Vinyl Sim.</p>
  </div>
 </div>
@@ -1920,7 +1989,7 @@ async function start(){
   else if(d.t==='sov')smpOv(d.ov,d.len)
   else if(d.t==='gr')showGR(d.g)
   else if(d.t==='tinfo'){txLive(d.a,d.s2,d.ov);stLive(d.pos);lfoLive(d.lfo);perfLive(d.tc,d.mclk)}
-  else if(d.t==='steps'){STEPS[d.s]=stFrom(d.D);if(d.s===curSlot)stRender()}
+  else if(d.t==='steps'){STEPS[d.s]=stFrom(d.D);if(d.s===curSlot)stRender();gStepsBack(d.s)}
   else if(d.t==='lockval')stLockVal(d)
   else if(d.t==='pat')patShow(d.P)
   else if(d.t==='snap'){applySnap(d.S,d.scene);if(d.proj)projLoaded(d.proj)}
@@ -2010,6 +2079,160 @@ function panelSync(){const map=pageMap(curSec);
   const m=new Uint8Array(sc.e.memory.buffer,sc.e.scr_buf(),96);m.fill(0);for(let j=0;j<Math.min(95,txt.length);j++)m[j]=txt.charCodeAt(j)&127;sc.e.scr_foot(i)}}
 setInterval(panelSync,150);
 buildPanel(curSec);
+
+// ================================================================ the front plate and the grid
+// The plate: each section's dedicated encoders act on the track being edited (SOURCE's follow its machine); its
+// triangle shows its page on the display, whose four screen encoders reach the rest (line 1, or line 2 after the
+// bank key). The grid: 16 x 8 RGB pads in four modes - STEPS (every track's steps), TRACK (one track: 64 steps and
+// the selected step's velocity, note, retrigs and condition), PERFORM (mutes, patterns, fill, the fader, scenes,
+// tracks) and KEYS (the track played, rows a fourth apart).
+const TCOL=['#ff4b3e','#ffa23a','#ffe04a','#7be05a','#3ad6c4','#4aa3ff','#9b7bff','#ff6bd0'];
+const byL=(m,ls)=>ls.map(l=>{const e=(m||[]).find(x=>x&&x[1]===l);return e?e[0]:null});
+const pSwing=VP('Swing',50,70,()=>swing,v=>setSwing(v),v=>v+'%');
+const tfk=()=>{if(!TFK)tfxRender();return TFK};
+const at=(m,i)=>m&&m[i]?m[i][0]:null;
+const FPS=[
+ {k:'seq',n:'SEQ',page:'seq',names:['Tempo','Swing'],knobs:()=>[pTempo,pSwing]},
+ {k:'src',n:'SOURCE',page:'gen',knobs:()=>{const m=pageMap0('gen');return [at(m,0),at(m,1),at(m,2)]}},
+ {k:'flt',n:'FILTER',page:'model',names:['Cutoff','Reso',null],knobs:()=>{const m=pageMap0('model');return [at(m,0),at(m,1),at(m,7)]}},
+ {k:'amp',n:'AMP',page:'env',names:['Attack','Decay'],knobs:()=>{const m=pageMap0('env');return [at(m,0),at(m,1)]}},
+ {k:'mod',n:'MOD',page:'lfo',names:['Rate','Depth'],knobs:()=>byL(lfoFooter(),['RT1','DP1'])},
+ {k:'fx',n:'FX',page:'fx',names:['Reverb','Delay'],knobs:()=>{const K=tfk();return [K.sa,K.sb]}},
+ {k:'out',n:'OUT',page:'vinyl',names:['Level','Pan'],knobs:()=>{const K=tfk();return [K.lvl,K.pan]}},
+];
+let fpPx=[],fpSig='',fpBank=0,fpSePx=[],fpSeSig='',fpShift=false;
+function fpKnob(host,t,id,name){
+ if(!t){host.insertAdjacentHTML('beforeend','<div class="enc dim" aria-hidden="true"><svg viewBox="-4 -4 108 108"><circle cx="50" cy="50" r="32" fill="#0003"/></svg><span class="legend">—</span><output> </output></div>');return null}
+ const px={k:id,l:name||t.l,min:t.min,max:t.max,st:t.st,exp:t.exp,bi:t.bi,f:v=>t.f(v),v:tget(t),d:t.d};px.t=t;
+ encoder(host,px,p=>{tset(t,p.v);panelSync()});return px}
+const fpKnobs=S=>{try{return S.knobs()}catch(e){return []}};
+function fpSignature(){return curSlot+':'+track+':'+FPS.map(S=>fpKnobs(S).map(t=>t?t.l:'-').join(',')).join('|')}
+function fpBuild(){const host=$('fpsecs');host.innerHTML='';fpPx=[];fpSig=fpSignature();
+ FPS.forEach(S=>{const sec=document.createElement('div');sec.className='fp-sec';sec.dataset.k=S.k;
+  sec.innerHTML=`<div class="fp-h"><span>${S.n}</span><button class="fpb" data-p="${S.k}" aria-label="${S.n}: its page on the display"${S.k==='src'?' title="SHIFT + this: the next machine"':''}><b></b></button><span class="fp-sub"></span></div><div class="fp-kn"></div>`;
+  host.appendChild(sec);const kn=sec.querySelector('.fp-kn');
+  fpKnobs(S).forEach((t,i)=>{const px=fpKnob(kn,t,'fp'+S.k+i,S.names&&S.names[i]);if(px)fpPx.push(px)})});
+ fpDecor()}
+function fpDecor(){const S=SLOT[curSlot];
+ const sub=document.querySelector('.fp-sec[data-k="src"] .fp-sub');if(sub)sub.textContent=(MACH[S.kind]||'').toUpperCase()+(S.inst===9||S.inst===10||S.inst===4||S.inst===5?' 2':'')+' · T'+curSlot;
+ document.querySelectorAll('.fpb[data-p]').forEach(b=>{const k=b.dataset.p,F=FPS.find(x=>x.k===k);
+  const on=k==='out'?scrN===3:k==='mod'?['lfo','tides','matrix'].includes(curSec)&&scrN!==3:F.page===curSec&&scrN!==3;b.classList.toggle('on',on);b.setAttribute('aria-pressed',on)});
+ $('fptrk').innerHTML=SLOT.slice(1).map((S,i)=>`<button data-s="${i+1}" style="--tc:${TCOL[i]}" class="${i+1===curSlot?'on':''}" aria-pressed="${i+1===curSlot}" title="Track ${i+1}: ${MACH[S.kind]}">${i+1} ${(MACH[S.kind]||'').slice(0,3).toUpperCase()}</button>`).join('')}
+$('fpsecs').addEventListener('click',e=>{const b=e.target.closest('.fpb');if(!b)return;const k=b.dataset.p,F=FPS.find(x=>x.k===k);
+ if(k==='out'){setScreen(3)}
+ else if(k==='src'&&fpShift){const used=new Set(SLOT.slice(1).map(S=>S.inst)),cur=SLOT[curSlot].kind;let n=cur;
+  for(let j=1;j<=6;j++){const c=(cur+j-1)%6+1;if(c===cur)break;if([1,2,3,4,5,6,7,8,9,10].some(i=>KIND[i]===c&&!used.has(i))){n=c;break}}   // the next machine with a free instance
+  if(n!==cur)send({t:'slot',s:curSlot,k:0,v:n});fpShift=false;$('fp-shift').classList.remove('on');$('fp-shift').setAttribute('aria-pressed',false);$('msg').textContent='Track '+curSlot+': '+MACH[n]}   // SHIFT + SOURCE: the next machine
+ else if(k==='mod'){const L=OSCT(track)?['lfo','tides','matrix']:['lfo','tides'],i=L.indexOf(curSec);showSec(L[i<0?0:(i+1)%L.length])}
+ else showSec(F.page);
+ fpSeBuild();fpDecor()});
+$('fptrk').addEventListener('click',e=>{const b=e.target.closest('button');if(b)selSlot(+b.dataset.s)});
+// the screen encoders: line 1 or 2 of the page's eight
+function fpSeBuild(){const host=$('fpse');host.innerHTML='';fpSePx=[];const m=pageMap(curSec);fpSeSig=curSec+fpBank+fpSig;
+ for(let i=0;i<4;i++){const e=m[fpBank*4+i];const px=fpKnob(host,e&&e[0],'se'+i);if(px)fpSePx.push(px)}
+ $('fpbank').textContent='LINE '+(fpBank+1);$('fp-bank').classList.toggle('on',!!fpBank)}
+$('fp-bank').addEventListener('click',()=>{fpBank^=1;fpSeBuild()});
+$('fpse').addEventListener('dblclick',()=>{fpBank^=1;fpSeBuild()});      // (a push on a screen encoder)
+// transport, the fader, the top bar
+$('fp-play').addEventListener('click',()=>$('play').click());
+$('fp-shift').addEventListener('click',()=>{fpShift=!fpShift;$('fp-shift').classList.toggle('on',fpShift);$('fp-shift').setAttribute('aria-pressed',fpShift);gRender(true)});
+$('fp-fader').addEventListener('input',()=>{$('pfader').value=$('fp-fader').value;$('pfader').dispatchEvent(new Event('input'))});
+[['t-load','sload'],['t-open','popen'],['t-save','psave'],['t-set','setb']].forEach(([a,b])=>$(a).addEventListener('click',()=>$(b).click()));
+new MutationObserver(()=>{$('msg').textContent=$('pmsg').textContent||$('sinfo').textContent}).observe($('pmsg'),{childList:true,characterData:true,subtree:true});
+function fpSync(){
+ if(fpSignature()!==fpSig)fpBuild();
+ if(curSec+fpBank+fpSig!==fpSeSig)fpSeBuild();
+ [...fpPx,...fpSePx].forEach(px=>{const v=tget(px.t),el=$('k-'+px.k);if(v!==px.v&&el&&!el.classList.contains('act')){px.v=v;px.draw()}});
+ const on=$('play').classList.contains('on');$('fp-play').classList.toggle('on',on);$('fp-play').setAttribute('aria-pressed',on);
+ if(document.activeElement!==$('fp-fader'))$('fp-fader').value=Math.round(PERF.x*1000);
+ fpDecor()}
+// ---- the grid
+let gMode='steps',gSel=0;const gPads=[],gLast=[],gDown=new Map();
+(()=>{const h=$('gdpads');for(let y=0;y<8;y++)for(let x=0;x<16;x++){const b=document.createElement('button');b.dataset.x=x;b.dataset.y=y;b.setAttribute('aria-label',`Pad ${x+1}, row ${y+1}`);h.appendChild(b);gPads.push(b)}})();
+function gSet(x,y,c,l){const i=y*16+x,k=c+l.toFixed(2);if(gLast[i]===k)return;gLast[i]=k;const b=gPads[i];b.style.setProperty('--c',c);b.style.setProperty('--l',l.toFixed(2))}
+const GHELP={steps:'Each row a track in its colour, 16 steps: tap one to put a trig there or take it away. SHIFT + a row: edit that track.',
+ track:'The track being edited: rows 1-4 its 64 steps (tap: trig and select); row 5 the selected step\'s velocity, 6 its note (drums: voices), 7 retrigs and condition, 8 the tracks, length and speed.',
+ perf:'Row 1 mutes; row 2 patterns A-D, chain, fill (hold); row 3 the A / B fader; row 4 the scenes; row 5 the tracks.',
+ keys:'Play the track being edited: rows a fourth apart, C lit. SHIFT: an octave up.'};
+const CONDG=[0,3,2,4,5,6,15,16],CONDN=['ALWAYS','50%','25%','75%','1:2','2:2','FILL','!FILL'];
+function gRender(force){if(force)gLast.length=0;const blink=(performance.now()/250|0)%2;
+ const off=(x,y)=>gSet(x,y,'#000',0);
+ if(gMode==='steps'){
+  for(let s=1;s<=8;s++){const Q=STEPS[s],y=s-1,c=TCOL[y],mute=SLOT[s].mute,f=mute?.35:1,pos=stPos[y],pg=Q.on&&pos>=0?Math.floor(pos/16):0;
+   for(let x=0;x<16;x++){const i=pg*16+x,t=Q.s[i];
+    if(!Q.on){gSet(x,y,x===stepNow?c:'#000',x===stepNow?.22*f:0);continue}
+    if(i>=Q.len){off(x,y);continue}
+    if(i===pos)gSet(x,y,t.on?'#ffffff':c,t.on?1:.45);
+    else gSet(x,y,c,(t.on?.45+.5*t.vel:.07)*f)}}
+ } else if(gMode==='track'){
+  const s=curSlot,Q=STEPS[s],c=TCOL[s-1],pos=stPos[s-1],t=Q.s[gSel];
+  for(let y=0;y<4;y++)for(let x=0;x<16;x++){const i=y*16+x,u=Q.s[i];
+   if(i>=Q.len){gSet(x,y,'#ffffff',.03);continue}
+   if(i===gSel)gSet(x,y,'#ffffff',u.on?1:.4);else if(i===pos)gSet(x,y,u.on?'#ffffff':c,u.on?.9:.4);else gSet(x,y,c,u.on?.4+.5*u.vel:.08)}
+  for(let x=0;x<16;x++)gSet(x,4,c,x<Math.round(t.vel*16)?.25+.6*x/15:.04);
+  const drums=SLOT[s].kind===3;
+  for(let x=0;x<16;x++){if(drums){if(x<4)gSet(x,5,['#ff4b3e','#ffe04a','#3ad6c4','#9b7bff'][x],((t.note?t.note:1)>>x&1)?.9:.1);else off(x,5)}
+   else gSet(x,5,x===8?'#ffffff':c,t.note===x-8?1:x===8?.15:.05)}
+  for(let x=0;x<8;x++)gSet(x,6,'#ffa23a',x<=t.rt&&t.rt>0?.8:x===0?.15:.06);
+  for(let x=0;x<8;x++)gSet(8+x,6,'#4aa3ff',CONDG[x]===t.cond?.95:.1);
+  for(let x=0;x<8;x++)gSet(x,7,TCOL[x],x+1===s?1:.15);
+  for(let x=0;x<4;x++)gSet(8+x,7,'#e7e9eb',Q.len===16*(x+1)?.9:Q.len>16*x?.3:.08);
+  for(let x=0;x<4;x++)gSet(12+x,7,'#7be05a',Q.speed===x?.9:.1);
+ } else if(gMode==='perf'){
+  for(let x=0;x<16;x++){if(x<8)gSet(x,0,TCOL[x],SLOT[x+1].mute?.06:.85);else off(x,0)}
+  for(let x=0;x<16;x++){
+   if(x<4)gSet(x,1,'#ffffff',PAT.cur===x?1:PAT.next===x?(blink?.8:.2):.12);
+   else if(x===5)gSet(x,1,'#4aa3ff',PAT.chainOn?.9:.12);
+   else if(x===7)gSet(x,1,'#ff4b3e',stFillOn?1:.15);else off(x,1)}
+  const fx=Math.round(PERF.x*15);for(let x=0;x<16;x++)gSet(x,2,x===fx?'#ffffff':'#ffa23a',x===fx?1:x<fx?.45:.07);
+  for(let x=0;x<16;x++){if(x<8)gSet(x,3,'#e7e9eb',x===sceneN?.85:.15);else off(x,3)}
+  for(let x=0;x<16;x++){if(x<8)gSet(x,4,TCOL[x],x+1===curSlot?1:.15);else off(x,4)}
+  for(let y=5;y<8;y++)for(let x=0;x<16;x++)off(x,y);
+ } else {
+  const c=TCOL[curSlot-1],held=new Set(gDown.values());
+  for(let y=0;y<8;y++)for(let x=0;x<16;x++){const n=gNote(x,y),pc=n%12,blk=[1,3,6,8,10].includes(pc);
+   gSet(x,y,held.has(n)?'#ffffff':c,held.has(n)?1:pc===0?.85:blk?.04:.2)}
+ }}
+const gNote=(x,y)=>36+x+(7-y)*5+(fpShift?12:0);
+function gStep(s,i,k,v){const t=STEPS[s].s[i];const f=['on','note','vel','len','micro','cond','rt','rate'][k];t[f]=v;send({t:'step',s,i,k,v})}
+let gPend=null;
+function gToggle(s,i){const Q=STEPS[s];
+ if(!Q.on){gPend={s,i};send({t:'seq',s,k:0,v:1});return}       // the track's steps start from its lane
+ gStep(s,i,0,Q.s[i].on?0:1)}
+function gStepsBack(s){if(gPend&&gPend.s===s){const {i}=gPend;gPend=null;gStep(s,i,0,STEPS[s].s[i].on?0:1)}gRender()}
+function gPress(x,y,down,id){
+ if(gMode==='keys'){if(!started){$('msg').textContent='Press PLAY to hear the keys.';return}
+  if(down){const n=gNote(x,y);gDown.set(id,n);send({t:'midi',b:[0x90,n,100]})}
+  else if(gDown.has(id)){send({t:'midi',b:[0x80,gDown.get(id),0]});gDown.delete(id)}
+  gRender();return}
+ if(gMode==='perf'&&y===1&&x===7){fillHold(down);gRender();return}       // fill: held
+ if(!down)return;
+ if(gMode==='steps'){const s=y+1;if(fpShift){selSlot(s);gRender();return}
+  const Q=STEPS[s],pos=stPos[y],pg=Q.on&&pos>=0?Math.floor(pos/16):0,i=pg*16+x;if(Q.on&&i>=Q.len)return;gToggle(s,i)}
+ else if(gMode==='track'){const s=curSlot,Q=STEPS[s],t=Q.s[gSel];
+  if(y<4){const i=y*16+x;if(i>=Q.len)return;gSel=i;gToggle(s,i)}
+  else if(y===4)gStep(s,gSel,2,(x+1)/16);
+  else if(y===5){if(SLOT[s].kind===3){if(x<4){const m=(t.note?t.note:1)^(1<<x);gStep(s,gSel,1,m||1)}}else gStep(s,gSel,1,x-8)}
+  else if(y===6){if(x<8)gStep(s,gSel,6,t.rt===x?0:x);else gStep(s,gSel,5,CONDG[x-8])}
+  else if(y===7){if(x<8)selSlot(x+1);else if(x<12){Q.len=16*(x-7);send({t:'seq',s,k:1,v:Q.len})}else{Q.speed=x-12;send({t:'seq',s,k:2,v:Q.speed})}}
+  if(typeof stRender==='function'&&s===curSlot)stRender()}
+ else if(gMode==='perf'){
+  if(y===0&&x<8){const b=$('pmute').querySelector(`[data-v="${x+1}"]`);b&&b.click()}
+  else if(y===1&&x<4){const b=$('pats').querySelector(`[data-v="${x}"]`);b&&b.click()}
+  else if(y===1&&x===5)$('pchain').click();
+  else if(y===2){$('pfader').value=Math.round(x/15*1000);$('pfader').dispatchEvent(new Event('input'))}
+  else if(y===3&&x<8){const b=$('scenes').querySelector(`[data-v="${x}"]`);b&&b.click()}
+  else if(y===4&&x<8)selSlot(x+1)}
+ gRender()}
+$('gdpads').addEventListener('pointerdown',e=>{const b=e.target.closest('button');if(!b)return;e.preventDefault();b.setPointerCapture(e.pointerId);gPress(+b.dataset.x,+b.dataset.y,true,e.pointerId)});
+['pointerup','pointercancel'].forEach(n=>$('gdpads').addEventListener(n,e=>{const b=e.target.closest('button');if(b)gPress(+b.dataset.x,+b.dataset.y,false,e.pointerId)}));
+$('gdpads').addEventListener('keydown',e=>{if((e.key===' '||e.key==='Enter')&&!e.repeat){const b=e.target.closest('button');if(b){e.preventDefault();gPress(+b.dataset.x,+b.dataset.y,true,'k')}}});
+$('gdpads').addEventListener('keyup',e=>{if(e.key===' '||e.key==='Enter'){const b=e.target.closest('button');if(b)gPress(+b.dataset.x,+b.dataset.y,false,'k')}});
+$('gdkeys').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;gMode=b.dataset.g;
+ $('gdkeys').querySelectorAll('button').forEach(x=>{x.classList.toggle('on',x===b);x.setAttribute('aria-pressed',x===b)});$('gdhelp').textContent=GHELP[gMode];gRender(true)});
+$('gdhelp').textContent=GHELP[gMode];
+fpBuild();fpSeBuild();gRender(true);
+setInterval(fpSync,150);setInterval(()=>gRender(),60);
 }
 </script>
 </body>
