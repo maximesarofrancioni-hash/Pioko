@@ -9,7 +9,7 @@ namespace {
 enum Fam
 {
     kSlotInst = 1, kSlot, kSet, kWaveCfg, kWaveEuclid, kWave, kLanePreset, kSmp, kDrum, kTrk, kMod, kVin, kSend, kBus,
-    kMaster, kPatSeq, kPatStep, kLfo, kPat
+    kMaster, kPatSeq, kPatStep, kLfo, kPat, kPerf
 };
 enum { kVersion = 1, kBuf = 1 << 18, kMaxRec = 1 << 16, kNames = 3, kNameLen = 32, kAudioPiece = 1 << 16 };
 
@@ -29,7 +29,7 @@ void W32(uint8_t *p, uint32_t v) { p[0] = (uint8_t)v; p[1] = (uint8_t)(v >> 8); 
 uint32_t R32(const uint8_t *p) { return p[0] | p[1] << 8 | p[2] << 16 | (uint32_t)p[3] << 24; }
 
 // the keys each family has (the getters' and setters' shared numbering, engine.cpp)
-const int kSlotKeys[] = {2, 3, 4, 5, 6, 7, 10, 11, 12, 13, 20, 21, 22, 23};
+const int kSlotKeys[] = {2, 3, 4, 5, 6, 7, 8, 10, 11, 12, 13, 20, 21, 22, 23};
 const int kBusKeys[] = {2, 3, 4, 5, 7, 10, 11, 12, 13, 20, 21, 22, 23};
 const int kModCount[6] = {5, 11, 7, 17, 4, 4};
 const int kSendCount[3] = {3, 5, 3};
@@ -80,6 +80,9 @@ void Collect()
                 }
         }
     for (int s = 1; s <= 8; ++s) for (int n = 0; n < 2; ++n) for (int k = 0; k <= 6; ++k) Put(kLfo, s * 2 + n, k, fl_lfo_get(s, n, k));
+    // the performance scenes (every entry, the empty ones too: they replace the defaults) and the fader
+    for (int sc = 0; sc < 2; ++sc) for (int i = 0; i < 24; ++i) for (int f = 0; f < 3; ++f) Put(kPerf, sc * 32 + i, f, fl_perf_get(sc, i, f));
+    Put(kPerf, 255, 0, fl_perf_get(-1, 0, 0));
     for (int k = 10; k < 10 + (int)fl_pat_get(3); ++k) Put(kPat, 0, k, fl_pat_get(k));
     Put(kPat, 0, 3, fl_pat_get(3));
     Put(kPat, 0, 2, fl_pat_get(2));
@@ -119,6 +122,7 @@ void Apply(const Rec &r)
     case kPatSeq: fl_pseq_set(a / 16, a % 16, k, v); break;
     case kPatStep: fl_pstep_set(a / 16, a % 16, k / 32, k % 32, v); break;
     case kLfo: fl_lfo_set(a / 2, a % 2, k, v); break;
+    case kPerf: if (a == 255) fl_perf_set(-1, 0, k, v); else fl_perf_set(a / 32, a % 32, k, v); break;
     case kPat:
         if (k == 100) fl_seq_set(0, 9, v);
         else if (k == 101) fl_pat_set(1, v);

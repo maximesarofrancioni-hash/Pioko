@@ -110,6 +110,8 @@ float fl_pseq_get(int p, int s, int key);
 void fl_midi_byte(int byte);
 void fl_midi_set(int key, float v);
 float fl_midi_get(int key);
+void fl_perf_set(int scene, int i, int field, float v);
+float fl_perf_get(int scene, int i, int field);
 void fl_settle();
 void fl_unsettle();
 int fl_wave_params();

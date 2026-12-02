@@ -169,6 +169,7 @@ int main(int argc, char **argv)
     if (getenv("OSC2OFF")) { fl_wave_sel(1); fl_wave_cfg(4, 1.f); fl_wave_sel(0); }
     if (getenv("BASSOPEN")) { fl_trk_set(6, 12, 135.f); fl_trk_set(6, 14, 0.f); fl_trk_set(6, 18, 0.f); }
     const bool noteTest = getenv("NOTETEST") != nullptr;
+    const int perfTest = getenv("PERFTEST") ? atoi(getenv("PERFTEST")) : 0;
     const int midiTest = getenv("MIDITEST") ? atoi(getenv("MIDITEST")) : 0;
     if (midiTest == 2 || midiTest == 4) { fl_midi_set(4, midiTest == 2 ? 6.f : 3.f); fl_trk_set(midiTest == 2 ? 6 : 3, 0, 1.f); }   // the edited track, on
     if (midiTest == 3) { fl_midi_set(1, 1.f); }
@@ -261,6 +262,27 @@ int main(int argc, char **argv)
             if (k < 10) fl_smp_note(N[k], k < 8 ? 0.4f : 0.9f);
         }
         if (midiTest) MidiTestTick(midiTest, (double)n / sr, sr);
+        if (perfTest == 1)            // the fader: 0 -> 1 over 2 s, held, the cutoff knob moved at 3 s, back to 0 at 4 s
+        {
+            const double t = (double)n / sr;
+            fl_perf_set(-1, 0, 0, t < 2.0 ? (float)(t / 2.0) : t < 4.0 ? 1.f : 0.f);
+            static int mark = 0;
+            const double at[] = {0.0, 1.0, 2.5, 3.5, 4.5};
+            if (mark < 5 && t >= at[mark])
+            {
+                if (mark == 3) {}
+                fl_wave_sel(0);
+                printf("  t %.1f s: fader %.2f, track 1 cutoff %.2f, reverb send %.2f\n", t, fl_perf_get(-1, 0, 0), fl_wave_get(2), fl_slot_get(1, 4));
+                mark++;
+            }
+            if (t >= 3.0 && t < 3.0 + 32.0 / sr) { fl_wave_sel(0); fl_wave_set(2, 120.f); printf("  t 3.0 s: the cutoff knob turned to 120\n"); }
+        }
+        if (perfTest == 2 || perfTest == 3)   // track 1 muted 1-2 s (3: never), its sends off
+        {
+            const double t = (double)n / sr;
+            for (int k : {4, 5, 7}) fl_slot_set(1, k, 0.f);
+            if (perfTest == 2) fl_slot_set(1, 8, t >= 1.0 && t < 2.0 ? 1.f : 0.f);
+        }
         if (mc) RenderMC(); else fl_render();
         const float *l = fl_left(), *r = fl_right();
         for (int i = 0; i < FL_BLOCK; ++i)

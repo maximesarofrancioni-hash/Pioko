@@ -187,6 +187,9 @@ $          projects: the next slot (1-8)
 @          load the project in that slot
 % / ^      samples: the next / previous WAV in SD:/samples
 &          load it into the track's sampler (tracks with a sampler)
+Z          perform: mute the track being edited / back (it keeps time)
+9 / 0      perform: the fader an eighth towards scene A / B
+*          perform: fill on / off
 W          MIDI: follow a USB MIDI device's clock (and Start / Stop / Continue) or keep the own tempo
 Q          MIDI notes: any channel plays the track being edited / channel n plays track n
 
@@ -307,6 +310,17 @@ mono, any rate resampled to 44.1 kHz with 4-point Hermite and, from higher rates
 first). It streams from the card in 64 KB pieces straight into the sampler's memory, so a file can be as long as
 that memory; a 44.1 kHz file comes in sample for sample. A file it cannot read leaves the sample playing as it was.
 The sample's name (the file's) is kept in the project.
+
+### Performing
+
+Track mutes silence a track's output (faded over a block, no click) while its machine and sequencer play on, so it
+comes back in time. Fill turns on the steps' FILL conditions (held on the page, toggled on the Pi). The fader goes
+between two scenes, as on an Octatrack: each scene holds up to 24 controls (a track and any control a step can lock,
+or Cutoff / Resonance on whatever machine the track has) with a value, and the fader sets each control between its
+value in scene A and in scene B; a scene that leaves a control out stands for where the control is - its knob, its
+step locks, an LFO swinging around the fader's value all keep working, and turning the knob mid-fade moves that end.
+By default scene A is empty and scene B pulls every track's filter down and its reverb send up. With the fader at A
+and scene A empty, nothing runs. Mutes, the scenes and the fader are kept in projects.
 
 ### MIDI in
 

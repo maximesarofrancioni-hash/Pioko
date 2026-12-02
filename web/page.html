@@ -176,6 +176,13 @@ dialog#settings h2{margin:0 0 6px;font:700 24px/1.1 "Barlow Condensed",sans-seri
 dialog#settings h3{margin:14px 0 4px;font:700 15px/1 "Barlow Condensed",sans-serif;letter-spacing:.06em;color:var(--mute);border-bottom:1px solid var(--line);padding-bottom:4px}
 .srow{display:grid;grid-template-columns:96px minmax(0,1fr);gap:10px;align-items:center;margin-top:8px}
 .srow input[type=range]{width:100%;accent-color:var(--led)}
+#pmute button{min-width:44px;padding:0 8px}#pmute button.mut{background:transparent;color:var(--mute);text-decoration:line-through}
+.pfad{display:inline-flex;align-items:center;gap:8px;flex:1 1 220px;max-width:420px}.pfad input{flex:1;accent-color:var(--led);min-width:120px}
+#pfill.on{background:var(--led);color:#000;border-color:var(--led)}
+.pscn{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:10px}@media(max-width:700px){.pscn{grid-template-columns:1fr}}
+.pscn h4{margin:0 0 6px;font-size:15px}.prow{display:grid;grid-template-columns:auto 1fr 96px auto;gap:6px;align-items:center;margin-bottom:6px}
+.prow select{min-height:40px;font-size:15px;padding:0 6px;min-width:0}.prow input{accent-color:var(--led);width:100%}.prow output{font-size:13px;color:var(--mute);grid-column:3;text-align:right}
+.prow .x{min-height:36px;padding:0 10px}
 .srow .vol{display:flex;align-items:center;gap:10px}.srow output{font:600 16px Barlow,sans-serif;font-variant-numeric:tabular-nums;min-width:64px;text-align:right}
 .srow select{width:100%}.srow .seg button{flex:1;padding:0 6px}.srow .seg{display:flex}
 .sfoot{display:flex;justify-content:space-between;gap:10px;margin-top:18px}
@@ -258,6 +265,10 @@ dialog#settings h3{margin:14px 0 4px;font:700 15px/1 "Barlow Condensed",sans-ser
   <div class="vrow"><span class="legend">Pattern</span><span class="seg" id="pats"><button data-v="0" class="on">A</button><button data-v="1">B</button><button data-v="2">C</button><button data-v="3">D</button></span>
    <button id="pchain" aria-pressed="false">Chain</button><span class="seg" id="pchainv" aria-label="The chain: click a place to change it"></span>
    <span class="legend">Copy to</span><span class="seg" id="pcopy"><button data-v="0">A</button><button data-v="1">B</button><button data-v="2">C</button><button data-v="3">D</button></span><button id="pclear">Clear</button></div>
+  <div class="vrow"><span class="legend">Perform</span><span class="seg" id="pmute" aria-label="Track mutes: a muted track keeps time"></span><button id="pfill" aria-pressed="false" title="Hold: the steps' FILL conditions play">Fill</button>
+   <span class="pfad"><span class="legend">A</span><input type="range" id="pfader" min="0" max="1000" value="0" aria-label="Performance fader, scene A to scene B"><span class="legend">B</span></span><button id="pedit" aria-expanded="false">Scenes…</button></div>
+  <div id="pscenes" hidden><div class="pscn"><div><h4>Scene A</h4><div id="psc0"></div><button data-padd="0">Add a control</button></div><div><h4>Scene B</h4><div id="psc1"></div><button data-padd="1">Add a control</button></div></div>
+   <p class="note">The fader sets each control between its value in scene A and in scene B; a scene that leaves a control out stands for where the control is. Cutoff and Resonance follow any machine.</p></div>
   <div class="tx" hidden id="tx-seq"></div>
   <div class="t1">
   <div class="vrow">
@@ -499,6 +510,7 @@ class FL extends AudioWorkletProcessor{
   else if(d.t==='lockget')this.port.postMessage({t:'lockval',s:d.s,i:d.i,j:d.j,code:d.code,v:e.fl_lock_get(d.s,d.code)});
   else if(d.t==='midi'){for(const x of d.b)e.fl_midi_byte(x)}
   else if(d.t==='midiset')e.fl_midi_set(d.k,d.v);
+  else if(d.t==='perf')e.fl_perf_set(d.sc,d.i,d.f,d.v);
   else if(d.t==='psave'){
    const m=new Uint8Array(e.memory.buffer);
    d.names.forEach((s,i)=>{const p=e.fl_proj_name(i);for(let j=0;j<32;j++)m[p+j]=j<31&&j<s.length?s.charCodeAt(j)&127:0});
@@ -525,9 +537,10 @@ class FL extends AudioWorkletProcessor{
   return {on:e.fl_seq_get(s,0),len:e.fl_seq_get(s,1),speed:e.fl_seq_get(s,2),s:Array.from({length:64},(_,i)=>K.map(k=>e.fl_step_get(s,i,k)))}}
  pat(){const e=this.e;return [0,1,2,3,4,10,11,12,13,14,15,16,17].map(k=>e.fl_pat_get(k))}
  allSteps(){for(let s=1;s<=8;s++)this.port.postMessage({t:'steps',s,D:this.steps(s)});this.port.postMessage({t:'pat',P:this.pat()})}
- slots(){const e=this.e;return Array.from({length:8},(_,s)=>[0,1,2,3,4,5,10,11,12,13,20,21,22,23,6,7].map(k=>e.fl_slot_get(s+1,k)))}
+ slots(){const e=this.e;return Array.from({length:8},(_,s)=>[0,1,2,3,4,5,10,11,12,13,20,21,22,23,6,7,8].map(k=>e.fl_slot_get(s+1,k)))}
  snap(){const e=this.e,R=(n,f)=>Array.from({length:n},(_,i)=>f(i)),S={};
   S.slots=this.slots();S.pat=this.pat();S.lfo=[1,2,3,4,5,6,7,8].map(s=>[0,1].map(n=>[0,1,2,3,4,5,6].map(k=>e.fl_lfo_get(s,n,k))));this.patCh=e.fl_pat_get(5);S.steps=[1,2,3,4,5,6,7,8].map(s=>this.steps(s));S.fill=e.fl_seq_get(0,9);S.send=[R(3,k=>e.fl_send_get(0,k)),R(5,k=>e.fl_send_get(1,k)),R(3,k=>e.fl_send_get(2,k))];
+  S.perf=[0,1].map(sc=>R(24,i=>R(3,f=>e.fl_perf_get(sc,i,f))));S.px=e.fl_perf_get(-1,0,0);
   S.bus=[1,2].map(b=>[2,3,4,5,7,10,11,12,13,20,21,22,23].map(k=>e.fl_bus_get(b,k)));S.mst=R(4,k=>e.fl_master_get(k));
   S.bpm=e.fl_get(4);S.swing=e.fl_get(7);
   e.fl_wave_sel(0);S.w=R(600,i=>e.fl_wave_get(i));S.wc=R(9,k=>e.fl_wave_cfg_get(k));S.wp=e.fl_lane_preset(0);
@@ -1428,13 +1441,13 @@ function lfoLive(o){if(!sc||!o||scrN!==21)return;const a=o[curSlot-1],L=LFOS[cur
 const KIND=[0,1,2,3,2,1,4,5,6,3,4],MACH=['—','Osc','Sampler','Drums','Bass','Modal','Beads'];
 const SLOT=[null,...Array.from({length:8},(_,i)=>({inst:i+1,kind:KIND[i+1],level:1,pan:0,send:[0,0,0],out:0,ins:[{type:0,p:[.5,.5,1]},{type:0,p:[.5,.5,1]}]}))];
 let curSlot=1;
-function slotLabels(){$('track').innerHTML=SLOT.slice(1).map((S,i)=>`<button data-v="${i+1}"${i+1===curSlot?' class="on"':''}>${i+1} ${MACH[S.kind]}${S.inst===9||S.inst===10||S.inst===4||S.inst===5?' 2':''}</button>`).join('')}
+function slotLabels(){if(typeof muteRender==='function'&&$('pmute'))setTimeout(muteRender);$('track').innerHTML=SLOT.slice(1).map((S,i)=>`<button data-v="${i+1}"${i+1===curSlot?' class="on"':''}>${i+1} ${MACH[S.kind]}${S.inst===9||S.inst===10||S.inst===4||S.inst===5?' 2':''}</button>`).join('')}
 // the machine row: the track's lit; a machine with no free instance (both in other tracks) greyed out
 function machRow(){const S=SLOT[curSlot];$('mach').querySelectorAll('button').forEach(b=>{const k=+b.dataset.v,n=[1,2,3,4,5,6,7,8,9,10].filter(i=>KIND[i]===k).length,
   used=SLOT.filter((x,i)=>x&&i!==curSlot&&x.kind===k).length;b.classList.toggle('on',k===S.kind);b.disabled=k!==S.kind&&used>=n;
   b.title=b.disabled?'In use: tracks '+SLOT.map((x,i)=>x&&x.kind===k?i:0).filter(Boolean).join(' and '):''})}
 function selSlot(s){if(s!==curSlot){stSel=0;stPage=0}curSlot=s;send({t:'midiset',k:4,v:s});machRow();if(curSec==='lfo'&&typeof lfoRender==='function')setTimeout(lfoRender);setTrack(SLOT[s].inst);if(typeof tfxRender==='function')tfxRender()}
-function applySlots(A){A.forEach((a,i)=>{const S=SLOT[i+1];S.kind=a[0];S.inst=a[1];S.level=a[2];S.pan=a[3];S.send=[a[4],a[5],a[15]];S.out=a[14];
+function applySlots(A){A.forEach((a,i)=>{const S=SLOT[i+1];S.kind=a[0];S.inst=a[1];S.level=a[2];S.pan=a[3];S.send=[a[4],a[5],a[15]];S.out=a[14];S.mute=a[16]>.5;
   S.ins[0].type=a[6];S.ins[0].p=[a[7],a[8],a[9]];S.ins[1].type=a[10];S.ins[1].p=[a[11],a[12],a[13]]});slotLabels();machRow()}
 $('mach').addEventListener('click',e=>{const b=e.target.closest('button');if(b&&!b.disabled&&+b.dataset.v!==SLOT[curSlot].kind)send({t:'slot',s:curSlot,k:0,v:+b.dataset.v})});
 // a machine change came back: the slot's new instance (switched on), or why not
@@ -1763,7 +1776,7 @@ function applySnap(S,sceneI){
  [[TX[6],d6],[TX[10],d10]].forEach(([T,dd])=>Object.assign(T,{on:dd[0]>.5?1:0,level:dd[1],seq:dd[2],vcf:vc(dd,10),wave:dd[20],sub:dd[21],glide:dd[22],atk:dd[23],dec:dd[24],sus:dd[25],rel:dd[26],gate:dd[27],oct:dd[28],pat:dd[29],steps:dd[30],hits:dd[31],rot:dd[32]}));
  Object.assign(T4,{on:s1[10]>.5?1:0,level:s1[3],seq:s1[20],vcf:vc(s1,21),pitch:s1[2],pmode:s1[15],start:s1[0],end:s1[1],atk:s1[4],dec:s1[5],steps:s1[11],hits:s1[12],rot:s1[13]});
  if(sceneI>=0){T4.demo=1;T4.name='MALLETS'}
- applySlots(S.slots);sendsFromSnap(S.send);patShow(S.pat);busFromSnap(S.bus);
+ applySlots(S.slots);sendsFromSnap(S.send);if(S.perf)perfFromSnap(S.perf,S.px);patShow(S.pat);busFromSnap(S.bus);
  MST.on=S.mst[0]>.5?1:0;MST.p=S.mst.slice(1);mstK.forEach(k=>{k.v=k.get();k.draw&&k.draw()});mstShow();
  S.lfo.forEach((L,i)=>L.forEach((a,n)=>Object.assign(LFOS[i+1][n],{dest:a[0],shape:a[1],rate:a[2],sync:a[3]>.5?1:0,depth:a[4],retrig:a[5]>.5?1:0,phase:a[6]})));if(curSec==='lfo')lfoRender();S.steps.forEach((D,i)=>STEPS[i+1]=stFrom(D));stFill(!!S.fill);
  {const b=S.m[3],T8=TX[8];Object.assign(T8,{on:b[0]>.5?1:0,seq:b[11]|0,src:b[12]|0,level:b[13],steps:b[14],hits:b[15],rot:b[16]});$('bsrc').value=T8.src}
@@ -1771,6 +1784,39 @@ function applySnap(S,sceneI){
  const w2=S.w2,c2=S.wc2;Object.assign(T5,{on:c2[4]<.5?1:0,seq:c2[0]===4?1:c2[0]===3?2:0,style:c2[0]<3?c2[0]:T5.style,oct:c2[1],gate:c2[2],vol:Math.round(c2[3]*2)/2,steps:c2[6],hits:c2[7],rot:c2[8],pre:S.wp2,
   vcf:{m:[w2[20],w2[21]],cut:[w2[2],w2[7]],res:[w2[3],w2[8]],par:w2[12]>.5?1:0,drive:w2[9],env:[w2[6],w2[11]]}});
  selSlot(curSlot);txRender();buildPanel(curSec);scrWave();scrFilter();scrSAmp();scrMods();scrVinyl();scrFx();txScreens()}
+// ---- performance (core/engine.cpp): track mutes, fill held, the fader between scenes A and B and their controls
+const PERF={x:0,e:[Array.from({length:24},()=>({slot:0,code:-1,u:0})),   // (the engine's defaults until its snapshot)
+ Array.from({length:24},(_,i)=>i<16?{slot:(i>>1)+1,code:i&1?4:9000,u:i&1?.7:.3}:{slot:0,code:-1,u:0})]};
+const PANY=[[9000,'Cutoff',0,1],[9001,'Resonance',0,1]];
+function perfOpts(s){const k=SLOT[s]?SLOT[s].kind:0,seen=new Set();return [...PANY,...(LK[k]||[]),...LK_COMMON].filter(x=>!seen.has(x[0])&&seen.add(x[0]))}
+function muteRender(){$('pmute').innerHTML=SLOT.slice(1).map((S,i)=>`<button data-v="${i+1}" class="${S.mute?'mut':'on'}" aria-pressed="${!S.mute}" title="Track ${i+1} ${MACH[S.kind]}: ${S.mute?'muted':'playing'}">${i+1}</button>`).join('')}
+$('pmute').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const s=+b.dataset.v,S=SLOT[s];S.mute=!S.mute;send({t:'slot',s,k:8,v:S.mute?1:0});muteRender()});
+function fillHold(on){if(on===stFillOn)return;stFill(on);$('pfill').classList.toggle('on',on);$('pfill').setAttribute('aria-pressed',on);send({t:'seq',s:0,k:9,v:on?1:0})}
+$('pfill').addEventListener('pointerdown',e=>{e.preventDefault();$('pfill').setPointerCapture(e.pointerId);fillHold(true)});
+['pointerup','pointercancel','lostpointercapture'].forEach(n=>$('pfill').addEventListener(n,()=>fillHold(false)));
+$('pfill').addEventListener('keydown',e=>{if((e.key===' '||e.key==='Enter')&&!e.repeat){e.preventDefault();fillHold(true)}});
+$('pfill').addEventListener('keyup',e=>{if(e.key===' '||e.key==='Enter')fillHold(false)});
+$('pfader').addEventListener('input',()=>{PERF.x=$('pfader').value/1000;send({t:'perf',sc:-1,i:0,f:0,v:PERF.x})});
+$('pedit').addEventListener('click',()=>{const o=$('pscenes').hidden;$('pscenes').hidden=!o;$('pedit').setAttribute('aria-expanded',o);if(o)perfRender()});
+function perfVal(E){const L=perfOpts(E.slot).find(x=>x[0]===E.code);if(!L)return Math.round(E.u*100)+'%';const v=L[2]+(L[3]-L[2])*E.u;return L[4]>=1?''+Math.round(v):(L[2]===0&&L[3]===1?Math.round(v*100)+'%':v.toFixed(2))}
+function perfRender(){[0,1].forEach(sc=>{const el=$('psc'+sc);
+ el.innerHTML=PERF.e[sc].map((E,i)=>E.slot?`<div class="prow" data-sc="${sc}" data-i="${i}">
+  <select data-f="0" aria-label="Track">${[1,2,3,4,5,6,7,8].map(s=>`<option value="${s}"${s===E.slot?' selected':''}>${s} ${MACH[SLOT[s].kind]}</option>`).join('')}</select>
+  <select data-f="1" aria-label="Control">${perfOpts(E.slot).map(L=>`<option value="${L[0]}"${L[0]===E.code?' selected':''}>${L[1]}</option>`).join('')}</select>
+  <input type="range" data-f="2" min="0" max="1000" value="${Math.round(E.u*1000)}" aria-label="Value in scene ${'AB'[sc]}"><button class="x" aria-label="Remove">×</button><output>${perfVal(E)}</output></div>`:'').join('')||'<p class="note">Empty: the controls as they are.</p>'})}
+['psc0','psc1'].forEach(id=>{const el=$(id);
+ el.addEventListener('input',e=>{const r=e.target.closest('.prow');if(!r)return;const sc=+r.dataset.sc,i=+r.dataset.i,E=PERF.e[sc][i],f=+e.target.dataset.f;
+  if(f===2){E.u=e.target.value/1000;send({t:'perf',sc,i,f:2,v:E.u});r.querySelector('output').textContent=perfVal(E)}});
+ el.addEventListener('change',e=>{const r=e.target.closest('.prow');if(!r)return;const sc=+r.dataset.sc,i=+r.dataset.i,E=PERF.e[sc][i],f=+e.target.dataset.f;
+  if(f===0){E.slot=+e.target.value;if(!perfOpts(E.slot).some(L=>L[0]===E.code))E.code=9000;send({t:'perf',sc,i,f:1,v:E.code});send({t:'perf',sc,i,f:0,v:E.slot});perfRender()}
+  else if(f===1){E.code=+e.target.value;send({t:'perf',sc,i,f:1,v:E.code});r.querySelector('output').textContent=perfVal(E)}});
+ el.addEventListener('click',e=>{const b=e.target.closest('.x');if(!b)return;const r=b.closest('.prow'),sc=+r.dataset.sc,i=+r.dataset.i;PERF.e[sc][i]={slot:0,code:-1,u:0};send({t:'perf',sc,i,f:0,v:0});perfRender()})});
+document.querySelectorAll('[data-padd]').forEach(b=>b.addEventListener('click',()=>{const sc=+b.dataset.padd,i=PERF.e[sc].findIndex(E=>!E.slot);
+ if(i<0){b.textContent='Full (24)';return}const E={slot:curSlot,code:9000,u:sc?.3:.8};PERF.e[sc][i]=E;
+ send({t:'perf',sc,i,f:1,v:E.code});send({t:'perf',sc,i,f:2,v:E.u});send({t:'perf',sc,i,f:0,v:E.slot});perfRender()}));
+function perfFromSnap(P,x){PERF.e=P.map(L=>L.map(a=>({slot:a[0]|0,code:a[1]|0,u:a[2]})));PERF.x=x||0;$('pfader').value=Math.round(PERF.x*1000);muteRender();if(!$('pscenes').hidden)perfRender()}
+muteRender();
+
 // ---- MIDI in (Web MIDI): every input's bytes to the engine (core/engine.cpp, fl_midi_byte), which plays the notes on
 // the track being edited (or channel n on track n), takes the CCs and program changes, and can follow MIDI clock
 const MIDI={acc:null,ch:0,clk:0};

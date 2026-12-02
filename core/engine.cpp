@@ -133,7 +133,7 @@ static struct
 } midi;
 // each track's held notes, for the mono machines' last-note priority and for all-notes-off
 static struct { int8_t note[16]; float vel[16]; int n = 0; int inst = 0; } midiHeld[kNumSlots + 1];
-struct Slot { int inst = 0; float level = 1.f, pan = 0.f, send[3] = {0.f, 0.f, 0.f}; Insert ins[2]; int out = 0; };
+struct Slot { int inst = 0; float level = 1.f, pan = 0.f, send[3] = {0.f, 0.f, 0.f}; Insert ins[2]; int out = 0; bool mute = false; float mg = 1.f; };
 // the buses: a slot's output goes to the master (0) or to bus 1 / 2, which sums its slots, then has its own two
 // inserts, level, pan and sends, into the master
 enum { kBuses = 2 };
@@ -178,6 +178,8 @@ static float sendL[3][kBlock], sendR[3][kBlock];
 
 #define API extern "C" __attribute__((used, visibility("default")))   // exported from the WebAssembly build
 
+static void PerfDefaults();
+static void PerfSettle();
 API void fl_init(float sr)
 {
     sampleRate = sr;
@@ -185,6 +187,7 @@ API void fl_init(float sr)
     // their units in sst_filter.cpp's pool
     clk = Clock(); wave = WaveLane(); wave2 = WaveLane(); wave.Init(0); wave2.Init(1); lastStep = -1; lastBar = -1;
     for (auto &h : midiHeld) h.n = 0;   // (the MIDI settings are the device's: kept)
+    PerfDefaults();
     midi.pending = 0; midi.pulses = 0;
     shiftReg = mods::Shift(); marbles = mods::MarblesState(); tides = mods::TidesState(); beads = mods::BeadsState();
     vin = decltype(vin)(); lastNoteOns = 0; bdt = decltype(bdt)();
@@ -482,6 +485,14 @@ static int MidiSlot(int ch)
     if (midi.chanMode == 0) return midi.focus >= 1 && midi.focus <= kNumSlots ? midi.focus : 0;
     return ch + 1 <= kNumSlots ? ch + 1 : 0;
 }
+// the codes any machine has: its cutoff, its resonance (the modal voice: brightness, damping; Beads: none)
+enum { kCutoffAny = 9000, kResAny = 9001 };
+static int AnyCode(int kind, int code)
+{
+    if (code == kCutoffAny) return kind == kMOsc ? 1002 : kind == kMModal ? 2051 : kind == kMSmp || kind == kMDrums || kind == kMBass ? 2012 : -1;
+    if (code == kResAny) return kind == kMOsc ? 1003 : kind == kMModal ? 2052 : kind == kMSmp || kind == kMDrums || kind == kMBass ? 2014 : -1;
+    return code;
+}
 static void MidiPlay(int s, int note, float vel)
 {
     const int inst = slots[s].inst;
@@ -564,8 +575,8 @@ static void MidiCC(int s, int cc, int val)
     {
     case 7: code = 2; break; case 10: code = 3; break;
     case 91: code = 4; break; case 92: code = 5; break; case 93: code = 7; break;
-    case 74: code = k == kMOsc ? 1002 : k == kMModal ? 2051 : k == kMSmp || k == kMDrums || k == kMBass ? 2012 : -1; break;
-    case 71: code = k == kMOsc ? 1003 : k == kMModal ? 2052 : k == kMSmp || k == kMDrums || k == kMBass ? 2014 : -1; break;
+    case 74: code = AnyCode(k, kCutoffAny); break;
+    case 71: code = AnyCode(k, kResAny); break;
     }
     if (code < 0) return;
     float lo, hi;
@@ -670,6 +681,88 @@ API float fl_midi_get(int key)
     case 8: return midi.bpm; case 9: return midi.blockAt - midi.lastPulse < (long long)(sampleRate / 2) ? 1.f : 0.f;
     }
     return 0.f;
+}
+
+// ---- performance: a fader between two scenes, as on an Octatrack. Each scene holds controls (a track, a lock code or
+// 9000 / 9001 its cutoff / resonance on any machine, a value 0..1 of the control's range); the fader sets each control
+// between its scene A and scene B values, a scene without it standing for where the control is (its base, which
+// follows the knob and the step locks, as an LFO's does). Fader at A with scene A empty: nothing runs.
+//   fl_perf_set (scene, i, field, v): scene 0 A / 1 B, entry i 0..23, field 0 track (0: empty), 1 code, 2 value;
+//   scene -1: field 0 the fader (0 A .. 1 B). fl_perf_get: the same.
+enum { kPerfMax = 24 };
+struct PerfEntry { int slot = 0, code = -1; float u = 0.f; };
+static struct { float x = 0.f; PerfEntry e[2][kPerfMax]; } perf;
+static struct PerfHeld { int slot = 0, inst = 0, code = -1; float base = 0.f, last = 0.f; bool on = false, used = false; } perfHeld[2 * kPerfMax];
+static void PerfDefaults()
+{
+    perf = {};
+    for (int s = 1; s <= kNumSlots; ++s)             // scene B: every track's filter down, its reverb send up
+    {
+        perf.e[1][2 * (s - 1)] = {s, kCutoffAny, 0.3f};
+        perf.e[1][2 * (s - 1) + 1] = {s, 4, 0.7f};
+    }
+    for (PerfHeld &h : perfHeld) h = PerfHeld();
+}
+static void PerfRelease(PerfHeld &h)
+{
+    if (h.on && h.inst && slots[h.slot].inst == h.inst)
+    {
+        bool lfo = false;
+        for (int k = 0; k < 2; ++k) if (lfoHeld[h.slot][k].code == h.code) { lfoHeld[h.slot][k].base = h.base; lfo = true; }
+        if (!lfo) LockSet(h.inst, h.code, h.base);
+    }
+    h = PerfHeld();
+}
+static void PerfSettle() { for (PerfHeld &h : perfHeld) if (h.on) PerfRelease(h); }
+static void PerfStep()
+{
+    bool anyA = false;
+    for (const PerfEntry &e : perf.e[0]) anyA = anyA || e.slot;
+    for (PerfHeld &h : perfHeld) h.used = false;
+    if (perf.x > 0.f || anyA)
+        for (int sc = 0; sc < 2; ++sc)
+            for (const PerfEntry &e : perf.e[sc])
+            {
+                if (e.slot < 1 || e.slot > kNumSlots || !slots[e.slot].inst) continue;
+                const int inst = slots[e.slot].inst, code = AnyCode(kInstKind[inst], e.code);
+                if (code < 0) continue;
+                PerfHeld *h = nullptr;
+                for (PerfHeld &x : perfHeld) if (x.on && x.slot == e.slot && x.code == code && x.inst == inst) { h = &x; break; }
+                if (h && h->used) continue;          // (done this block: both scenes hold it)
+                if (!h) { for (PerfHeld &x : perfHeld) if (!x.on) { h = &x; break; } if (!h) continue; }
+                // its values in A and B (a scene without it: the base)
+                float ua = -1.f, ub = -1.f;
+                for (const PerfEntry &f : perf.e[0]) if (f.slot == e.slot && AnyCode(kInstKind[inst], f.code) == code) ua = f.u;
+                for (const PerfEntry &f : perf.e[1]) if (f.slot == e.slot && AnyCode(kInstKind[inst], f.code) == code) ub = f.u;
+                float lo, hi;
+                CodeRange(code, lo, hi);
+                LfoHeld *lh = nullptr;
+                for (int k = 0; k < 2; ++k) if (lfoHeld[e.slot][k].code == code) lh = &lfoHeld[e.slot][k];
+                const float cur = lh ? lh->base : LockGet(inst, code);
+                if (!h->on || (!lh && cur != h->last)) h->base = cur;
+                const float a = ua >= 0.f ? lo + (hi - lo) * ua : h->base, b = ub >= 0.f ? lo + (hi - lo) * ub : h->base;
+                const float v = a + (b - a) * perf.x;
+                if (lh) lh->base = v;                // an LFO on it swings around the fader's value
+                else { LockSet(inst, code, v); h->last = LockGet(inst, code); }
+                h->slot = e.slot; h->inst = inst; h->code = code; h->on = true; h->used = true;
+            }
+    for (PerfHeld &h : perfHeld) if (h.on && !h.used) PerfRelease(h);
+}
+API void fl_perf_set(int sc, int i, int field, float v)
+{
+    if (sc == -1) { if (field == 0) perf.x = v < 0.f ? 0.f : v > 1.f ? 1.f : v; return; }
+    if (sc < 0 || sc > 1 || i < 0 || i >= kPerfMax) return;
+    PerfEntry &e = perf.e[sc][i];
+    if (field == 0) e.slot = v < 1.f || v > kNumSlots ? 0 : (int)v;
+    else if (field == 1) e.code = (int)v;
+    else if (field == 2) e.u = v < 0.f ? 0.f : v > 1.f ? 1.f : v;
+}
+API float fl_perf_get(int sc, int i, int field)
+{
+    if (sc == -1) return field == 0 ? perf.x : 0.f;
+    if (sc < 0 || sc > 1 || i < 0 || i >= kPerfMax) return 0.f;
+    const PerfEntry &e = perf.e[sc][i];
+    return field == 0 ? (float)e.slot : field == 1 ? (float)e.code : field == 2 ? e.u : 0.f;
 }
 
 API void fl_render_begin()
@@ -815,7 +908,8 @@ API void fl_render_begin()
         int rt; float vel;
         for (int i; (i = seqs[s].Due(kBlock, &rt, &vel)) >= 0;) StepFire(s, i, rt, vel);
     }
-    // the slots' LFOs
+    // the performance fader, then the slots' LFOs (around what it set)
+    PerfStep();
     for (int s = 1; s <= kNumSlots; ++s) LfoStep(s);
     // Tides, every block: the wave lane's notes are its gate (for AD / AR)
     mods::TidesStep(tides, sampleRate / kBlock, wave.notesHeld > 0);
@@ -847,7 +941,12 @@ static void SlotProcess(int s, float *l, float *r, float extra)
     Slot &k = slots[s];
     for (Insert &in : k.ins) if (in.type) in.Process(l, r, kBlock, sampleRate);
     const float g = k.level * extra, gl = g * (k.pan > 0.f ? 1.f - k.pan : 1.f), gr = g * (k.pan < 0.f ? 1.f + k.pan : 1.f);
-    for (int i = 0; i < kBlock; ++i) { l[i] *= gl; r[i] *= gr; }
+    const float m1 = k.mute ? 0.f : 1.f;
+    if (k.mg == 1.f && m1 == 1.f) { for (int i = 0; i < kBlock; ++i) { l[i] *= gl; r[i] *= gr; } return; }
+    // a mute (its machine plays on, in time): faded over the block, no click
+    const float m0 = k.mg, dm = (m1 - m0) / kBlock;
+    for (int i = 0; i < kBlock; ++i) { const float m = m0 + dm * (i + 1); l[i] *= gl * m; r[i] *= gr * m; }
+    k.mg = m1;
 }
 // then into the mix and the sends, or into Beads (core 0, in the slots' fixed order)
 static void SlotMix(int s, const float *l, const float *r)
@@ -1449,6 +1548,7 @@ API void fl_slot_set(int s, int key, float v)
     case 4: case 5: k.send[key - 4] = v < 0.f ? 0.f : v > 1.f ? 1.f : v; break;
     case 6: k.out = v < 0.f ? 0 : v > kBuses ? kBuses : (int)v; break;
     case 7: k.send[2] = v < 0.f ? 0.f : v > 1.f ? 1.f : v; break;
+    case 8: k.mute = v > 0.5f; break;
     case 10: case 20: k.ins[key / 10 - 1].SetType((int)v); break;
     case 11: case 12: case 13: k.ins[0].p[key - 11] = v; break;
     case 21: case 22: case 23: k.ins[1].p[key - 21] = v; break;
@@ -1463,7 +1563,7 @@ API float fl_slot_get(int s, int key)
     case 0: return (float)kInstKind[k.inst];
     case 1: return (float)k.inst;
     case 2: return k.level; case 3: return k.pan; case 4: case 5: return k.send[key - 4];
-    case 6: return (float)k.out; case 7: return k.send[2];
+    case 6: return (float)k.out; case 7: return k.send[2]; case 8: return k.mute ? 1.f : 0.f;
     case 10: case 20: return (float)k.ins[key / 10 - 1].type;
     case 11: case 12: case 13: return k.ins[0].p[key - 11];
     case 21: case 22: case 23: return k.ins[1].p[key - 21];
@@ -1633,6 +1733,7 @@ API void fl_settle()
         }
         LfoRelease(s, 1); LfoRelease(s, 0); LocksRestore(s);
     }
+    PerfSettle();                           // the fader's controls at their bases too (the next block takes them again)
 }
 // after reading them: the locks back as they were (the LFOs take their controls again on the next block)
 API void fl_unsettle()

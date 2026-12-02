@@ -777,6 +777,26 @@ void CKernel::HandleKey (char c)
 		m_nFxTarget = (m_nFxTarget + 1) % 3;
 		nShow = ScreenTFx;
 		break;
+	case 'Z':			// performance: the track being edited muted / back (its machine plays on, in time)
+		fl_slot_set (m_nSlot, 8, fl_slot_get (m_nSlot, 8) > 0.5f ? 0.f : 1.f);
+		{
+			CString Mutes;
+			for (int s = 1; s <= 8; s++) { CString c; c.Format ("%c", fl_slot_get (s, 8) > 0.5f ? '.' : '0' + s); Mutes.Append (c); }
+			m_Logger.Write (FromKernel, LogNotice, "Track %d %s  (playing: %s)", m_nSlot, fl_slot_get (m_nSlot, 8) > 0.5f ? "muted" : "back", (const char *) Mutes);
+		}
+		return;
+	case '9': case '0':		// performance: the fader towards scene A / B (an eighth a press)
+		fl_perf_set (-1, 0, 0, fl_perf_get (-1, 0, 0) + (c == '0' ? 0.125f : -0.125f));
+		{
+			const int n = (int) (fl_perf_get (-1, 0, 0) * 8.f + .5f);
+			char Bar[10]; for (int i = 0; i < 8; i++) Bar[i] = i < n ? '#' : '-'; Bar[8] = 0;
+			m_Logger.Write (FromKernel, LogNotice, "Fader A [%s] B  %d%%", Bar, n * 100 / 8);
+		}
+		return;
+	case '*':			// performance: fill on / off (the steps' FILL conditions)
+		fl_seq_set (0, 9, fl_seq_get (0, 9) > 0.5f ? 0.f : 1.f);
+		m_Logger.Write (FromKernel, LogNotice, "Fill %s", fl_seq_get (0, 9) > 0.5f ? "on" : "off");
+		return;
 	case 'W':			// MIDI: follow its clock (Start / Stop / Continue too) or not
 		fl_midi_set (1, fl_midi_get (1) > 0.5f ? 0.f : 1.f);
 		m_Logger.Write (FromKernel, LogNotice, "MIDI clock: %s", fl_midi_get (1) > 0.5f ? "followed (the tempo comes from it)" : "ignored (own tempo)");
@@ -1154,7 +1174,7 @@ void CKernel::PrintHelp (void)
 	m_Logger.Write (FromKernel, LogNotice,
 		"Keys: space play/pause, l/L scene -/+, t/T tempo, s/S swing, c chords, 1-8 edit track, M its machine, Tab screen, i status, ? help");
 	m_Logger.Write (FromKernel, LogNotice,
-		"MIDI (USB): W follow its clock, Q channels (edited track / channel n = track n) | Projects (SD:/pyoko): $ next slot 1-8, ! save to it, @ load it | Samples (SD:/samples, WAV): %% / ^ next / previous, & load into the track's sampler");
+		"Perform: Z mute the track, 9 / 0 fader to scene A / B, * fill | MIDI (USB): W follow its clock, Q channels (edited track / channel n = track n) | Projects (SD:/pyoko): $ next slot 1-8, ! save to it, @ load it | Samples (SD:/samples, WAV): %% / ^ next / previous, & load into the track's sampler");
 	m_Logger.Write (FromKernel, LogNotice,
 		"Track: m on/off, q sequencer (Euclid/Marbles/shift), z/x hits, ,/. steps, v/b rotate, [ ] { } filter models, "
 		"f/F g/G cutoffs, e/E r/R resonances, p series/parallel");
