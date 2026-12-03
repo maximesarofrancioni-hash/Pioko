@@ -1761,7 +1761,7 @@ const TXP={
    [pat('hits','Hits',0,16),'HIT'],[pat('steps','Steps',1,16),'STP'],[pat('rot','Rotate',0,15),'ROT'],[pTempo,'BPM']]},
  gen:t=>txGen(t),
  model:t=>{const K=TXK[t]||txKnobs(t),V=TX[t].vcf;
-  if(t===8)return [[MKK('beads',5),'FBK'],[MKK('beads',6),'WET'],[MKK('beads',7),'REV'],[MKK('beads',3),'PIT'],[MKK('beads',2),'SHP'],[K.level,'LVL'],[togVP('Freeze',()=>bst.freeze,'bfreeze'),'FRZ'],null];
+  if(t===8)return [[MKK('beads',5),'FBK'],[MKK('beads',6),'WET'],[MKK('beads',7),'REV'],[MKK('beads',3),'PIT'],[MKK('beads',2),'SHP'],[K.level,'LVL'],[togVP('Freeze',()=>bst.freeze,'bfreeze'),'FRZ'],[segVP('bqual','Quality'),'QLT']];
   if(t===7)return [[K.geo,'GEO'],[K.bright,'BRT'],[K.damp,'DMP'],[K.pos,'POS'],[K.space,'SPC'],[VP('Resonator',0,2,()=>TX[7].model,v=>{TX[7].model=v;trkSend(7,40,v);txRender();txScreens()},v=>['Modal','String','Strings'][v]),'MDL'],null,null];
   const md=j=>VP('Model '+(j+1),0,26,()=>V.m[j],i=>{V.m[j]=i;vcfSend(t,'m'+j,i);txRender();scrFilter()},i=>names[i]?splitName(names[i])[0]:''+(i+1));
   return [[K.c0,'CT1'],[K.r0,'RS1'],[K.c1,'CT2'],[K.r1,'RS2'],[md(0),'MD1'],[md(1),'MD2'],[VP('Routing',0,1,()=>V.par?1:0,v=>{V.par=v;vcfSend(t,'par',v);txRender();scrFilter()},v=>v?'Par':'Ser'),'RTE'],[t===5?K.drive:K.env,t===5?'DRV':'ENV']]},
