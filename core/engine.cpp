@@ -210,7 +210,7 @@ API void fl_init(float sr)
     drumTrk.on = false; bassTrk.on = false; drumTrk2.on = false; bassTrk2.on = false;
     mods::MarblesInit(sr / kBlock);
     mods::TidesInit();
-    mods::BeadsInit();
+    mods::BeadsInit(sampleRate);
     vinyl.Init();
     int frames = 0;
     float *ram = pyoko_sample_ram(&frames);

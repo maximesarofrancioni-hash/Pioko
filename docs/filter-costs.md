@@ -167,3 +167,10 @@ Modal - the jobs 1.81 G (osc440 A 1.04 G, the modal voice 0.52 G), the rest 0.54
 master on core 3, the longest core's share is about osc440 A's, or core 0's sequencing, third job, samplers and
 Beads, whichever is longer. On this PC's shared threads the split renders 1.3-1.8x faster; the Pi's own cores, not
 shared with anything, should do better - its DSP load line now reports the longest core's share of real time.
+
+## Beads at its codec's rate
+
+Beads now runs at its quality setting's codec rate (24 / 32 / 48 kHz) with a windowed-sinc resampler on each side
+(about 30 taps down, 16 up, from a table). Ambient (Beads on, digital, 48 kHz), 30 s on this PC: 1.25 s instead of
+1.11 s - Beads processes 9 % more frames and the two resamplers cost the rest. Dirty tape and vintage digital now cost
+less than before (24 and 32 kHz). The scenes without Beads render as before; the four-core split still equals one core.

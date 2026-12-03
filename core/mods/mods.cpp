@@ -1,5 +1,6 @@
 // mods.cpp - see mods.h
 #include "mods.h"
+#include "../fx/resampler.h"
 
 #include <algorithm>
 #include <cmath>
@@ -189,13 +190,39 @@ stmlib::GateFlags g_seed[32];
 stmlib::GateFlags g_prevSeed = stmlib::GATE_FLAG_LOW;
 } // namespace
 
-void BeadsInit()
+// Beads runs at its codec's rate, as on the module, which restarts its codec at 24 kHz for dirty tape, 32 kHz for
+// vintage digital and 48 kHz otherwise (beads.cc, processor.h's ENABLE_HARDWARE_24K): resampled in and out of the
+// engine's rate, so each mode has the module's bandwidth and the right times. The codec as heard: its input soft
+// clipping (gain_control.cc: on for dirty tape, about half for clean tape) and its hiss, in (recorded with the signal)
+// and out, louder the lower its rate.
+static Resampler g_rIn, g_rOut;
+static float g_engRate = 44100.f, g_codecRate = 0.f;
+static uint32_t g_hiss = 0x1234567u;
+static float g_dcX[2], g_dcY[2];         // the codec's AC-coupled output: no DC (the soft clipper's bias leaves some)
+static void CodecRate(float sr)
 {
+    g_codecRate = sr;
+    g_rIn.Init(g_engRate, sr);
+    g_rOut.Init(sr, g_engRate);
+    float z[64] = {};
+    g_rOut.Push(z, z, 64);       // a little ahead, so each block has its frames
+}
+static float Hiss(float rms)
+{
+    g_hiss = g_hiss * 1664525u + 1013904223u;
+    return ((float)(int32_t)g_hiss * (1.f / 2147483648.f)) * rms * 1.7320508f;   // uniform, that rms
+}
+static inline float SoftClip(float x) { return x < -3.f ? -1.f : x > 3.f ? 1.f : x * (27.f + x * x) / (27.f + 9.f * x * x); }
+
+void BeadsInit(float sampleRate)
+{
+    g_engRate = sampleRate;
     g_beads = new (g_beadsMem) beads::Processor();
     uint8_t *bufs[3] = {g_buf1, g_buf1 + 256 * 1024, g_buf2};
     g_beads->Init(bufs, g_reverb);
     g_beads->Configure(beads::Processor::MEDIA_DIGITAL, false);
     g_quality = 3;
+    CodecRate(g_beads->sample_rate());
 }
 
 static beads::RandomizedParameter rp(float v)
@@ -217,16 +244,39 @@ void BeadsProcess(BeadsState &b, float *L, float *R, int n, bool seedTick)
         g_beads->Configure(beads::Processor::Media(b.quality), false);
         g_quality = b.quality;
     }
+    if (g_beads->sample_rate() != g_codecRate) CodecRate(g_beads->sample_rate());
+    const int media = g_beads->media();
+    const float clip = media == beads::Processor::MEDIA_DIRTY_TAPE ? 1.f : media == beads::Processor::MEDIA_CLEAN_TAPE ? 0.5f : 0.f;
+    // the codec's noise: very audible at 24 kHz, faint at 32, below the 16 bits at 48
+    const float hissIn = g_codecRate < 30000.f ? 3.2e-4f : g_codecRate < 40000.f ? 6.3e-5f : 1.6e-5f;   // -70 / -84 / -96 dBFS
+    const float hissOut = g_codecRate < 30000.f ? 2.0e-4f : g_codecRate < 40000.f ? 4.0e-5f : 1.3e-5f;  // -74 / -88 / -98
     float inPk = 0.f, outPk = 0.f;
-    for (int off = 0; off < n; off += 16)
+    // the engine's block to the codec's rate
+    for (int k = 0; k < n;) k += g_rIn.Push(L + k, R + k, n - k);
+    enum { kMaxM = 96 };
+    float cl[kMaxM], cr[kMaxM], ol[kMaxM], orr[kMaxM];
+    const int m = g_rIn.Pull(cl, cr, kMaxM);
+    for (int i = 0; i < m; ++i)          // the codec's input: soft clipping, its noise
     {
-        int m = std::min(16, n - off);
+        float l = cl[i], r = cr[i];
+        if (clip > 0.f)
+        {
+            const float bias = 0.05f;
+            const float sl = (1.f - bias) * SoftClip(l + bias) - bias, sr = (1.f - bias) * SoftClip(r + bias) - bias;
+            const float hl = l < -1.f ? -1.f : l > 1.f ? 1.f : l, hr = r < -1.f ? -1.f : r > 1.f ? 1.f : r;
+            l = hl + (sl - hl) * clip; r = hr + (sr - hr) * clip;
+        }
+        cl[i] = l + Hiss(hissIn); cr[i] = r + Hiss(hissIn);
+    }
+    for (int off = 0; off < m; off += 16)
+    {
+        int c = std::min(16, m - off);
         beads::FloatFrame in[16], out[16];
         bool fr[16];
-        for (int i = 0; i < m; ++i)
+        for (int i = 0; i < c; ++i)
         {
-            in[i].l = L[off + i];
-            in[i].r = R[off + i];
+            in[i].l = cl[off + i];
+            in[i].r = cr[off + i];
             fr[i] = b.freeze;
             inPk = std::max(inPk, std::fabs(in[i].l));
             bool s = seedTick && off == 0 && i == 0;
@@ -246,14 +296,22 @@ void BeadsProcess(BeadsState &b, float *L, float *R, int n, bool seedTick)
         mx.dry_wet = b.dryWet;
         mx.reverb_amount = b.reverb;
         mx.output_gate = false;
-        g_beads->Process(beads::SEED_BUTTON_STATE_OFF, b.seed ? g_seed : nullptr, fr, d, p, mx, in, out, (size_t)m);
-        for (int i = 0; i < m; ++i)
+        g_beads->Process(beads::SEED_BUTTON_STATE_OFF, b.seed ? g_seed : nullptr, fr, d, p, mx, in, out, (size_t)c);
+        const float dcR = 1.f - 2.f * 3.14159265f * 5.f / g_codecRate;   // a 5 Hz high pass
+        for (int i = 0; i < c; ++i)      // the codec's output, AC-coupled, with its noise
         {
-            L[off + i] = out[i].l;
-            R[off + i] = out[i].r;
+            const float xl = out[i].l, xr = out[i].r;
+            g_dcY[0] = xl - g_dcX[0] + dcR * g_dcY[0]; g_dcX[0] = xl;
+            g_dcY[1] = xr - g_dcX[1] + dcR * g_dcY[1]; g_dcX[1] = xr;
+            ol[off + i] = g_dcY[0] + Hiss(hissOut);
+            orr[off + i] = g_dcY[1] + Hiss(hissOut);
             outPk = std::max(outPk, std::fabs(out[i].l));
         }
     }
+    // and back to the engine's rate
+    for (int k = 0; k < m;) k += g_rOut.Push(ol + k, orr + k, m - k);
+    const int got = g_rOut.Pull(L, R, n);
+    for (int i = got; i < n; ++i) L[i] = R[i] = 0.f;   // (never: it runs ahead)
     b.inLevel = inPk;
     b.outLevel = outPk;
 }

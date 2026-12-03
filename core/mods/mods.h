@@ -77,7 +77,7 @@ struct BeadsState
     float inLevel = 0.f, outLevel = 0.f;   // peaks of the last block, for the display
 };
 
-void BeadsInit();
+void BeadsInit(float sampleRate);
 // In place on a stereo block (n <= 32). seedTick: a seed trigger in this block.
 void BeadsProcess(BeadsState &b, float *L, float *R, int n, bool seedTick);
 

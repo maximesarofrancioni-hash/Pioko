@@ -81,7 +81,13 @@ in, is left out). On the mix it works as the FX it was; on a track that track pl
 input it is a generator of its own: the page takes the browser's line in / microphone (it asks for access when you
 pick it); the Pi has no audio input yet (it needs an I2S ADC, such as a PCM1808 on the PCM5102's bus), so there it
 is silent. Its grains come at its density, or are seeded by osc440's notes, every 16th, or the hits of its own
-Euclidean lane. The modal voice is Elements, unmodified: an exciter (bow, blow, strike with its mallet samples, the contour shaping them)
+Euclidean lane. Its four quality settings work as on the module, whose codec runs at the setting's rate: dirty tape at
+24 kHz (8-bit mu-law, wow and flutter, soft clipping), clean tape at 48 kHz (a half-rate buffer, wow and flutter, some
+soft clipping), vintage digital at 32 kHz and digital at 48 kHz. Beads runs at that rate here too (`core/fx/resampler.h`:
+windowed-sinc in and out of the engine's 44.1 kHz), so each setting has the module's bandwidth (about 11 kHz at 24 kHz,
+14 kHz at 32 kHz) and its times and grain sizes are right; the codec is heard as well - its input soft clipping, its
+AC-coupled output and its hiss, recorded with the signal and on the output (about -72 dBFS at 24 kHz, -88 at 32,
+under -92 at 48). The modal voice is Elements, unmodified: an exciter (bow, blow, strike with its mallet samples, the contour shaping them)
 into a resonator (64 modes, a string or strings: geometry, brightness, damping, position) and its reverb (space). It
 runs at its own 32 kHz, resampled to 44.1 kHz; one voice, on the chords' tones (root, up, up-down, random) or the shift
 register / Marbles (T2 / X2). It has no VCF, and is not rendered while silent; sounding, it costs about 120 M
