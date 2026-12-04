@@ -31,7 +31,7 @@ uint32_t R32(const uint8_t *p) { return p[0] | p[1] << 8 | p[2] << 16 | (uint32_
 // the keys each family has (the getters' and setters' shared numbering, engine.cpp)
 const int kSlotKeys[] = {2, 3, 4, 5, 6, 7, 8, 10, 11, 12, 13, 20, 21, 22, 23};
 const int kBusKeys[] = {2, 3, 4, 5, 7, 10, 11, 12, 13, 20, 21, 22, 23};
-const int kModCount[6] = {5, 11, 7, 17, 4, 4};
+const int kModCount[6] = {5, 11, 7, 18, 4, 4};
 const int kSendCount[3] = {3, 5, 3};
 const int kTracks[] = {3, 6, 9, 10};
 // a step's keys and what a fresh step has (StepTrig's defaults): only what differs is kept

@@ -73,6 +73,7 @@ struct BeadsState
     float density = 0.65f, feedback = 0.f, dryWet = 0.35f, reverb = 0.25f;
     bool freeze = false;
     int quality = 3;         // dirty tape, clean tape, vintage digital, digital
+    float hiss = 1.f;        // the codec's hiss: 0 none, 1 as the module's, up to 4
     int seed = 0;            // 0 off (density decides), 1 wave notes, 2 every 16th
     float inLevel = 0.f, outLevel = 0.f;   // peaks of the last block, for the display
 };

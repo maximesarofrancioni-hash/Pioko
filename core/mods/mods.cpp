@@ -248,8 +248,9 @@ void BeadsProcess(BeadsState &b, float *L, float *R, int n, bool seedTick)
     const int media = g_beads->media();
     const float clip = media == beads::Processor::MEDIA_DIRTY_TAPE ? 1.f : media == beads::Processor::MEDIA_CLEAN_TAPE ? 0.5f : 0.f;
     // the codec's noise: very audible at 24 kHz, faint at 32, below the 16 bits at 48
-    const float hissIn = g_codecRate < 30000.f ? 3.2e-4f : g_codecRate < 40000.f ? 6.3e-5f : 1.6e-5f;   // -70 / -84 / -96 dBFS
-    const float hissOut = g_codecRate < 30000.f ? 2.0e-4f : g_codecRate < 40000.f ? 4.0e-5f : 1.3e-5f;  // -74 / -88 / -98
+    const float hiss = b.hiss < 0.f ? 0.f : b.hiss > 4.f ? 4.f : b.hiss;   // (1: the module's)
+    const float hissIn = hiss * (g_codecRate < 30000.f ? 3.2e-4f : g_codecRate < 40000.f ? 6.3e-5f : 1.6e-5f);   // -70 / -84 / -96 dBFS
+    const float hissOut = hiss * (g_codecRate < 30000.f ? 2.0e-4f : g_codecRate < 40000.f ? 4.0e-5f : 1.3e-5f);  // -74 / -88 / -98
     float inPk = 0.f, outPk = 0.f;
     // the engine's block to the codec's rate
     for (int k = 0; k < n;) k += g_rIn.Push(L + k, R + k, n - k);

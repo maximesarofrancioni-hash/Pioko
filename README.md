@@ -87,7 +87,7 @@ soft clipping), vintage digital at 32 kHz and digital at 48 kHz. Beads runs at t
 windowed-sinc in and out of the engine's 44.1 kHz), so each setting has the module's bandwidth (about 11 kHz at 24 kHz,
 14 kHz at 32 kHz) and its times and grain sizes are right; the codec is heard as well - its input soft clipping, its
 AC-coupled output and its hiss, recorded with the signal and on the output (about -72 dBFS at 24 kHz, -88 at 32,
-under -92 at 48). The modal voice is Elements, unmodified: an exciter (bow, blow, strike with its mallet samples, the contour shaping them)
+under -92 at 48, at 100%; Hiss, on Beads' AMP page, goes from off to 400%). The modal voice is Elements, unmodified: an exciter (bow, blow, strike with its mallet samples, the contour shaping them)
 into a resonator (64 modes, a string or strings: geometry, brightness, damping, position) and its reverb (space). It
 runs at its own 32 kHz, resampled to 44.1 kHz; one voice, on the chords' tones (root, up, up-down, random) or the shift
 register / Marbles (T2 / X2). It has no VCF, and is not rendered while silent; sounding, it costs about 120 M
@@ -177,6 +177,7 @@ e / E      density -/+                  r / R    feedback -/+
 { / }      dry / wet -/+                a / A    reverb -/+
 j / J      pitch -/+ 1 st               o / O    its level (on a track or the input) -/+
 p          freeze                       k        quality: dirty tape > clean tape > vintage > digital
+h / H      the codec's hiss -/+ 25% (0 off, 100% the module's, up to 400%; on track 8 only - elsewhere h is the Vinyl Sim's)
 
 steps (the STEPS screen)
 #          the track's step sequencer on / off (turned on empty, it takes the lane)

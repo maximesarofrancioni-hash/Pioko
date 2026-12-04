@@ -168,6 +168,7 @@ int main(int argc, char **argv)
     }
     if (getenv("BEADSQ")) fl_mod_set(3, 10, (float)atoi(getenv("BEADSQ")));   // Beads' quality: 0 dirty tape .. 3 digital
     if (getenv("BEADSSILENT")) { for (int s = 1; s <= 8; ++s) fl_slot_set(s, 8, 1.f); fl_vin_set(0, 0.f); }   // every track muted, no Vinyl Sim: Beads' noise alone
+    if (getenv("BEADSHISS")) fl_mod_set(3, 17, (float)atof(getenv("BEADSHISS")));   // its codec hiss, 0..4
     if (getenv("BEADSDRY")) fl_mod_set(3, 7, 0.f);                            // its dry signal only (the codec heard)
     if (getenv("OSC2OFF")) { fl_wave_sel(1); fl_wave_cfg(4, 1.f); fl_wave_sel(0); }
     if (getenv("BASSOPEN")) { fl_trk_set(6, 12, 135.f); fl_trk_set(6, 14, 0.f); fl_trk_set(6, 18, 0.f); }

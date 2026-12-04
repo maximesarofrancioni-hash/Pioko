@@ -1215,7 +1215,8 @@ API float *fl_wright() { return waveR; }
 // group: 0 shift, 1 marbles, 2 tides, 3 beads, 4 tides routing (key = output, value = dest), 5 tides amount
 // Beads (track 8): 0 on, 1 time, 2 size, 3 shape, 4 pitch, 5 density, 6 feedback, 7 dry / wet, 8 reverb, 9 freeze,
 // 10 quality, 11 seeds (0 none, 1 osc440's notes, 2 every 16th, 3 its lane), 12 input (0 the mix, 1-8 a slot,
-// 9 external), 13 its level into the mix (not on the mix), 14 steps, 15 hits, 16 rotate
+// 9 external), 13 its level into the mix (not on the mix), 14 steps, 15 hits, 16 rotate, 17 the codec's hiss (0 none,
+// 1 the module's, up to 4)
 API void fl_mod_set(int group, int key, float v)
 {
     switch (group)
@@ -1242,7 +1243,8 @@ API void fl_mod_set(int group, int key, float v)
                        case 6: beads.feedback = v; break; case 7: beads.dryWet = v; break; case 8: beads.reverb = v; break;
                        case 9: beads.freeze = v > 0.5f; break; case 10: beads.quality = (int)v; break; case 11: beads.seed = (int)v; break;
                        case 12: bdt.src = (int)v < 0 || (int)v > 9 ? 0 : (int)v; break; case 13: bdt.level = v; break;
-                       case 14: bdt.steps = (int)v; break; case 15: bdt.hits = (int)v; break; case 16: bdt.rot = (int)v; break; }
+                       case 14: bdt.steps = (int)v; break; case 15: bdt.hits = (int)v; break; case 16: bdt.rot = (int)v; break;
+                       case 17: beads.hiss = v < 0.f ? 0.f : v > 4.f ? 4.f : v; break; }
         break;
     case 4: if (key >= 0 && key < 4) tides.dest[key] = (int)v; break;
     case 5: if (key >= 0 && key < 4) tides.amount[key] = v; break;
@@ -1261,10 +1263,10 @@ API float fl_mod_get(int group, int key)
               return key >= 0 && key < 11 ? k[key] : 0.f; }
     case 2: { const float k[7] = {tides.rateHz, tides.shape, tides.slope, tides.smooth, tides.shift, (float)tides.rampMode, (float)tides.outputMode};
               return key >= 0 && key < 7 ? k[key] : 0.f; }
-    case 3: { const float k[17] = {beads.on ? 1.f : 0.f, beads.time, beads.size, beads.shape, beads.pitch, beads.density, beads.feedback,
+    case 3: { const float k[18] = {beads.on ? 1.f : 0.f, beads.time, beads.size, beads.shape, beads.pitch, beads.density, beads.feedback,
                                    beads.dryWet, beads.reverb, beads.freeze ? 1.f : 0.f, (float)beads.quality, (float)beads.seed,
-                                   (float)bdt.src, bdt.level, (float)bdt.steps, (float)bdt.hits, (float)bdt.rot};
-              return key >= 0 && key < 17 ? k[key] : 0.f; }
+                                   (float)bdt.src, bdt.level, (float)bdt.steps, (float)bdt.hits, (float)bdt.rot, beads.hiss};
+              return key >= 0 && key < 18 ? k[key] : 0.f; }
     case 4: return key >= 0 && key < 4 ? (float)tides.dest[key] : 0.f;
     case 5: return key >= 0 && key < 4 ? tides.amount[key] : 0.f;
     }

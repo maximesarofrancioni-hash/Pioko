@@ -735,8 +735,8 @@ void CKernel::HandleKey (char c)
 	// the modal voice (7) has no VCF: the VCF keys play its resonator - [ ] model, f/F geometry, g/G brightness,
 	// e/E damping, r/R position, { } space
 	// Beads (8): [ ] its input (the mix, tracks 1-7, external), f/F time, g/G size, e/E density, r/R feedback,
-	// { } dry / wet, a/A reverb, j/J pitch, o/O its level, p freeze, k quality
-	if (t == 7 && c && strchr ("[]{}fFgGeErRaAjJoOpk", c))
+	// { } dry / wet, a/A reverb, j/J pitch, o/O its level, p freeze, k quality, h/H the codec's hiss
+	if (t == 7 && c && strchr ("[]{}fFgGeErRaAjJoOpkhH", c))
 	{
 		auto nudge = [] (int k, float d, float lo, float hi) { fl_mod_set (3, k, Clamp (fl_mod_get (3, k) + d, lo, hi)); };
 		const float d = (c >= 'A' && c <= 'Z') || c == '}' ? 0.05f : -0.05f;
@@ -753,6 +753,10 @@ void CKernel::HandleKey (char c)
 		case 'o': case 'O': nudge (13, d, 0.f, 1.5f); break;
 		case 'p': fl_mod_set (3, 9, fl_mod_get (3, 9) > 0.5f ? 0.f : 1.f); break;
 		case 'k': fl_mod_set (3, 10, (float) (((int) fl_mod_get (3, 10) + 1) % 4)); break;
+		case 'h': case 'H':
+			fl_mod_set (3, 17, Clamp (fl_mod_get (3, 17) + (c == 'H' ? 0.25f : -0.25f), 0.f, 4.f));
+			m_Logger.Write (FromKernel, LogNotice, "Beads' codec hiss: %d%%", (int) (fl_mod_get (3, 17) * 100.f + 0.5f));
+			break;
 		}
 		pyoko_ui::Show (ScreenTrack, nMs);
 		UiSettings ();

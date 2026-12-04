@@ -617,7 +617,7 @@ class FL extends AudioWorkletProcessor{
   S.s=[0,1].map(j=>{e.fl_smp_sel(j);const o=R(38,k=>e.fl_smp_get(k));e.fl_smp_sel(0);return o});
   S.d=R(4,v=>R(10,k=>e.fl_drum_get(v,k)));e.fl_drum_sel(1);S.d2=R(4,v=>R(10,k=>e.fl_drum_get(v,k)));e.fl_drum_sel(0);
   S.t=[3,6,9,10].map(n=>R(33,k=>e.fl_trk_get(n,k)));S.t7=R(61,k=>e.fl_trk_get(7,k));
-  S.m=[5,11,7,17,4,4].map((n,g)=>R(n,k=>e.fl_mod_get(g,k)));
+  S.m=[5,11,7,18,4,4].map((n,g)=>R(n,k=>e.fl_mod_get(g,k)));
   S.v=R(7,i=>e.fl_get(30+i));
   e.fl_vin_set(0,0);
   return S}
@@ -1765,7 +1765,7 @@ const TXP={
   if(t===7)return [[K.geo,'GEO'],[K.bright,'BRT'],[K.damp,'DMP'],[K.pos,'POS'],[K.space,'SPC'],[VP('Resonator',0,2,()=>TX[7].model,v=>{TX[7].model=v;trkSend(7,40,v);txRender();txScreens()},v=>['Modal','String','Strings'][v]),'MDL'],null,null];
   const md=j=>VP('Model '+(j+1),0,26,()=>V.m[j],i=>{V.m[j]=i;vcfSend(t,'m'+j,i);txRender();scrFilter()},i=>names[i]?splitName(names[i])[0]:''+(i+1));
   return [[K.c0,'CT1'],[K.r0,'RS1'],[K.c1,'CT2'],[K.r1,'RS2'],[md(0),'MD1'],[md(1),'MD2'],[VP('Routing',0,1,()=>V.par?1:0,v=>{V.par=v;vcfSend(t,'par',v);txRender();scrFilter()},v=>v?'Par':'Ser'),'RTE'],[t===5?K.drive:K.env,t===5?'DRV':'ENV']]},
- env:t=>{const K=TXK[t]||txKnobs(t);return t===8?[[K.level,'LVL'],[MKK('beads',6),'WET'],[MKK('beads',7),'REV'],[togVP('Freeze',()=>bst.freeze,'bfreeze'),'FRZ'],null,null,null,null]:t===7?[[K.contour,'CNT'],[K.gate,'GAT'],[K.level,'LVL'],[K.space,'SPC'],null,null,null,null]:BS(t)?[[K.atk,'ATK'],[K.dec,'DEC'],[K.sus,'SUS'],[K.rel,'REL'],[K.env,'FEN'],[K.envMs,'FDC'],[K.level,'LVL'],null]
+ env:t=>{const K=TXK[t]||txKnobs(t);return t===8?[[K.level,'LVL'],[MKK('beads',6),'WET'],[MKK('beads',7),'REV'],[togVP('Freeze',()=>bst.freeze,'bfreeze'),'FRZ'],[pHiss,'HIS'],null,null,null]:t===7?[[K.contour,'CNT'],[K.gate,'GAT'],[K.level,'LVL'],[K.space,'SPC'],null,null,null,null]:BS(t)?[[K.atk,'ATK'],[K.dec,'DEC'],[K.sus,'SUS'],[K.rel,'REL'],[K.env,'FEN'],[K.envMs,'FDC'],[K.level,'LVL'],null]
   :t===4?[[K.atk,'ATK'],[K.dec,'DEC'],[K.level,'LVL'],null,[K.env,'FEN'],[K.envMs,'FDC'],null,null]:DR(t)?[[K.level,'LVL'],null,null,null,[K.env,'FEN'],[K.envMs,'FDC'],null,null]:[]}};
 function txGen(t){const K=TXK[t]||txKnobs(t);
  return DR(t)?[[K.note,'TUN'],[K.tone,'TON'],[K.decay,'DEC'],[K.extra,'XTR'],[K.vlevel,'VLV'],[K.level,'LVL'],null,null]
@@ -1848,7 +1848,7 @@ function applySnap(S,sceneI){
  applySlots(S.slots);sendsFromSnap(S.send);if(S.perf)perfFromSnap(S.perf,S.px);patShow(S.pat);busFromSnap(S.bus);
  MST.on=S.mst[0]>.5?1:0;MST.p=S.mst.slice(1);mstK.forEach(k=>{k.v=k.get();k.draw&&k.draw()});mstShow();
  S.lfo.forEach((L,i)=>L.forEach((a,n)=>Object.assign(LFOS[i+1][n],{dest:a[0],shape:a[1],rate:a[2],sync:a[3]>.5?1:0,depth:a[4],retrig:a[5]>.5?1:0,phase:a[6]})));if(curSec==='lfo')lfoRender();S.steps.forEach((D,i)=>STEPS[i+1]=stFrom(D));stFill(!!S.fill);
- {const b=S.m[3],T8=TX[8];Object.assign(T8,{on:b[0]>.5?1:0,seq:b[11]|0,src:b[12]|0,level:b[13],steps:b[14],hits:b[15],rot:b[16]});$('bsrc').value=T8.src}
+ {const b=S.m[3],T8=TX[8];if(b[17]!==undefined)bHiss=b[17];Object.assign(T8,{on:b[0]>.5?1:0,seq:b[11]|0,src:b[12]|0,level:b[13],steps:b[14],hits:b[15],rot:b[16]});$('bsrc').value=T8.src}
  const d7=S.t7,T7=TX[7];Object.assign(T7,{on:d7[0]>.5?1:0,level:d7[1],seq:d7[2]});Object.entries(EK).forEach(([f,k])=>T7[f]=d7[k]);
  const w2=S.w2,c2=S.wc2;Object.assign(T5,{on:c2[4]<.5?1:0,seq:c2[0]===4?1:c2[0]===3?2:0,style:c2[0]<3?c2[0]:T5.style,oct:c2[1],gate:c2[2],vol:Math.round(c2[3]*2)/2,steps:c2[6],hits:c2[7],rot:c2[8],pre:S.wp2,
   vcf:{m:[w2[20],w2[21]],cut:[w2[2],w2[7]],res:[w2[3],w2[8]],par:w2[12]>.5?1:0,drive:w2[9],env:[w2[6],w2[11]]}});
@@ -2038,6 +2038,8 @@ const pAmt={l:'Amount',bi:1,min:-1,max:1,st:.01,get:()=>mxKnobs[mxFocus].v,set:v
 const SKK=key=>SK.find(k=>k.key===key);
 const pSHits=stepVP('Hits',0,16,()=>ss.hits,'[data-s="hits"]');
 const pVOn=togVP('Vinyl',()=>vst.on,'von');
+// Beads' codec hiss: 0 none, 100% as the module's at its quality's rate, up to 400%
+let bHiss=1;const pHiss=Object.assign(VP('Hiss',0,4,()=>bHiss,v=>{bHiss=v;msend(3,17,v)},v=>v<=0?'Off':Math.round(v*100)+'%'),{st:.05});
 // [parameter, 3-letter footer label]
 const PAGES={
  model:()=>OSCT(track)?[[WK.f1[0],'CT1'],[WK.f1[1],'RS1'],[WK.f2[0],'CT2'],[WK.f2[1],'RS2'],[pModel(0),'MD1'],[pModel(1),'MD2'],[segVP('froute','Routing'),'RTE'],[WK.f2[3],'DRV']]
