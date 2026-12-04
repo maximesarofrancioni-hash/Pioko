@@ -1,10 +1,18 @@
 #!/usr/bin/env python3
 # make_logo.py - draws the ぴょこ System logo: the kana ぴょこ brushed (each stroke a centre line with a brush's
 # pressure: a pressed entry, then a flick (harai), a stop (tome) or a hook (hane)), carved out of a vermilion seal;
-# the handakuten is a knob, its pointer and LED ticks as on the plate's encoders. Writes the vertical seal (ぴょこ and
+# the handakuten a small ring painted in one movement; the seals' edges painted too. Writes the vertical seal (ぴょこ and
 # システム in two columns), the round and horizontal versions, each stamped (an inked edge, dry-brush streaks) and flat (clean vector, for print and the front plate).
 #   python3 docs/logo/make_logo.py  ->  docs/logo/pyoko-system-{vertical,round,horizontal}{,-flat}.svg
-import math, os
+import math, os, random
+
+RNG = random.Random(54)          # the hand: the same each run
+
+def wobble(n_terms=3, scale=1.0):
+    """a smooth irregular function of 0..1 (a few sines at random phases): the hand's unsteadiness"""
+    terms = [(RNG.uniform(0.6, 1.3) * (k + 1), RNG.uniform(0, 6.283), RNG.uniform(0.5, 1.0) / (k + 1) ** 1.6) for k in range(n_terms)]
+    tot = sum(a for f, p, a in terms)
+    return lambda u: scale * sum(a * math.sin(f * u * 6.283 + p) for f, p, a in terms) / tot
 
 VERMILION, SUMI, PAPER = '#E0412E', '#1F1D1B', '#F6F1E7'
 
@@ -40,13 +48,17 @@ def stroke(pts, width, end='harai', wob=0.0, taper=0.74):
     for a, b in zip(c, c[1:]): L.append(L[-1] + math.dist(a, b))
     tot = L[-1]
     left, right, mid = [], [], []
+    wl, wr, drift = wobble(3, 0.1), wobble(3, 0.1), wobble(2, width * 0.1)
     for i, p in enumerate(c):
         a, b = c[max(0, i - 1)], c[min(len(c) - 1, i + 1)]
         dx, dy = b[0] - a[0], b[1] - a[1]; d = math.hypot(dx, dy) or 1.0
         nx, ny = -dy / d, dx / d
         u = L[i] / tot
         w = width * profile(u, end, wob, taper) / 2
-        left.append((p[0] + nx * w, p[1] + ny * w)); right.append((p[0] - nx * w, p[1] - ny * w))
+        if end == 'tome' and u > 0.86: w *= 1.0 + 0.18 * math.sin((u - 0.86) / 0.14 * math.pi / 2)    # ink pools
+        p = (p[0] + nx * drift(u), p[1] + ny * drift(u))
+        left.append((p[0] + nx * w * (1 + wl(u)), p[1] + ny * w * (1 + wl(u))))
+        right.append((p[0] - nx * w * (1 + wr(u)), p[1] - ny * w * (1 + wr(u))))
         mid.append((p, (nx, ny), w, u))
     def cap(i, forward):                    # a round end: from one side to the other, out past the end
         p, n, w, u = mid[i]
@@ -59,12 +71,20 @@ def stroke(pts, width, end='harai', wob=0.0, taper=0.74):
     return d, mid, end
 
 def streaks(mid, end):
-    """kasure: thin gaps where a flicked stroke's brush runs dry"""
-    if end != 'harai': return []
+    """kasure: the bristles showing where the brush runs dry - through a flick to its end, and here and there where a
+    long stroke moves fast (each a thin gap of its own width, along the stroke)"""
     out = []
-    for off, start in ((0.3, 0.9), (-0.15, 0.93)):
-        seg = [(p[0] + n[0] * w * off * 2, p[1] + n[1] * w * off * 2) for p, n, w, u in mid if u >= start and u <= 0.97]
-        if len(seg) > 2: out.append('M' + ' L'.join('%.1f %.1f' % q for q in seg))
+    length = sum(math.dist(a[0], b[0]) for a, b in zip(mid, mid[1:]))
+    runs = []
+    if end == 'harai':
+        for k in range(3):
+            runs.append((RNG.uniform(0.66, 0.8), 0.98, RNG.uniform(-0.5, 0.5), RNG.uniform(0.45, 0.8)))
+    for k in range(int(length / 55)):
+        s = RNG.uniform(0.2, 0.65)
+        runs.append((s, s + RNG.uniform(0.1, 0.22), RNG.choice((-1, 1)) * RNG.uniform(0.6, 0.8), RNG.uniform(0.35, 0.6)))
+    for s, e, off, wdt in runs:
+        seg = [(p[0] + n[0] * w * off, p[1] + n[1] * w * off) for p, n, w, u in mid if s <= u <= e]
+        if len(seg) > 2: out.append(('M' + ' L'.join('%.1f %.1f' % q for q in seg), wdt))
     return out
 
 # ---- the kana, each in a 100 x 100 box
@@ -95,18 +115,11 @@ def mu():           # ム: down to the left and along the bottom; the short stro
     return [stroke([(48, 17), (42, 34), (34, 52), (25, 70), (21, 79), (38, 78), (58, 76), (77, 73)], 10.5, 'tome', 0.9),
             stroke([(63, 55), (71, 64), (78, 73), (83, 81)], 10.0, 'tome', 1.8)]
 
-def knob(cx, cy, r):
-    """the handakuten: a knob - its body and skirt carved out, its pointer left in ink, seven LED ticks round it"""
-    cut = ['<circle cx="%.1f" cy="%.1f" r="%.1f"/>' % (cx, cy, r)]
-    keep = []
-    a = math.radians(-50)                                   # the pointer, at about ten o'clock-to-two
-    keep.append('<path d="M%.1f %.1f L%.1f %.1f" stroke-width="%.1f" stroke-linecap="round"/>' %
-                (cx + math.sin(a) * r * 0.15, cy - math.cos(a) * r * 0.15, cx + math.sin(a) * r * 0.78, cy - math.cos(a) * r * 0.78, r * 0.28))
-    keep.append('<circle cx="%.1f" cy="%.1f" r="%.1f" fill="none" stroke-width="%.1f"/>' % (cx, cy, r * 0.82, r * 0.12))
-    for k in range(7):                                      # the ticks, 270 degrees round
-        t = math.radians(-135 + k * 45)
-        cut.append('<circle cx="%.1f" cy="%.1f" r="%.1f"/>' % (cx + math.sin(t) * r * 1.42, cy - math.cos(t) * r * 1.42, r * 0.13))
-    return cut, keep
+def handakuten(cx, cy, r, width):
+    """a ring painted in one movement from about eleven o'clock round, its ends not quite meeting"""
+    pts = [(cx + r * math.sin(t), cy - r * math.cos(t)) for t in [math.radians(-40 + k * 25) for k in range(14)]]
+    d, mid, end = stroke(pts, width, 'harai', 0.9, 0.86)
+    return ['<path d="%s"/>' % d], []
 
 def glyphs(spec):
     """spec: [(kana function, x, y, scale)] -> carved shapes, dry-brush streaks (as svg)"""
@@ -115,7 +128,7 @@ def glyphs(spec):
         g = '<g transform="translate(%.1f %.1f) scale(%.3f)">' % (x, y, s)
         cut.append(g + ''.join('<path d="%s"/>' % d for d, m, e in fn()) + '</g>')
         st = sum((streaks(m, e) for d, m, e in fn()), [])
-        if st: keep.append(g + ''.join('<path d="%s" fill="none" stroke-width="0.9" stroke-linecap="round"/>' % q for q in st) + '</g>')
+        if st: keep.append(g + ''.join('<path d="%s" fill="none" stroke-width="%.2f" stroke-linecap="round"/>' % q for q in st) + '</g>')
     return cut, keep
 
 # ---- SYSTEM: monoline capitals drawn here (cap height 1)
@@ -160,20 +173,42 @@ def vertical_logo(stamped):
     big, small = 0.95, 0.6
     cut, keep = glyphs([(hi, 112, 10, big), (yo_small, 122, 70, 0.9), (ko, 112, 162, big),
                         (shi, 20, 22, small), (su, 20, 84, small), (te, 20, 146, small), (mu, 20, 208, small)])
-    kc, kk = knob(195, 22, 8.2)
-    shape = ('<path d="M14 3 C70 1 150 4 206 2 C214 2 219 7 219 15 C221 100 218 190 219 262 C219 270 214 275 206 275 '
-             'C150 277 70 274 14 276 C6 276 2 271 2 263 C1 190 3 90 2 15 C2 7 6 3 14 3Z"/>')
+    kc, kk = handakuten(194, 27, 6.0, 4.4)
+    shape = painted_rect(3, 3, 219, 275, 12)
     rule = '<path d="M98 26 C97 110 99 190 98 250" fill="none" stroke="#000" stroke-width="1.6"/>'   # between the columns
     return ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 222 279" role="img" aria-label="ぴょこシステム">'
             '<title>ぴょこシステム</title>' + defs(stamped, 'V') + seal(shape, cut + kc + [rule], keep + kk, 'V', stamped) + '</svg>')
 
+def painted_rect(x0, y0, x1, y1, rad, rough=1.0):
+    """a rounded rectangle with a painted edge (the outline wobbling, a few dry nicks)"""
+    pts, edge = [], wobble(5, rough)
+    corners = [(x1 - rad, y0 + rad, -90), (x1 - rad, y1 - rad, 0), (x0 + rad, y1 - rad, 90), (x0 + rad, y0 + rad, 180)]
+    sides = [((x0 + rad, y0), (x1 - rad, y0)), ((x1, y0 + rad), (x1, y1 - rad)), ((x1 - rad, y1), (x0 + rad, y1)), ((x0, y1 - rad), (x0, y0 + rad))]
+    out = []
+    for k in range(4):
+        (ax, ay), (bx, by) = sides[k]
+        n = max(8, int(math.dist((ax, ay), (bx, by)) / 4))
+        nx, ny = [(0, -1), (1, 0), (0, 1), (-1, 0)][k]
+        for j in range(n):
+            t = j / n
+            u = (k + t * 0.8) / 4
+            e = edge(u) + (-1.8 if RNG.random() < 0.05 else 0.0)      # now and then a dry nick
+            out.append((ax + (bx - ax) * t + nx * e, ay + (by - ay) * t + ny * e))
+        cx, cy, a0 = corners[k]
+        for j in range(6):
+            a = math.radians(a0 + j * 15)
+            out.append((cx + rad * math.cos(a), cy + rad * math.sin(a)))
+    return '<path d="M' + ' L'.join('%.1f %.1f' % q for q in out) + 'Z"/>'
+
 def round_logo(stamped):
     cut, keep = glyphs([(hi, 20, 50, 0.6), (yo_small, 70, 50, 0.6), (ko, 112, 50, 0.6)])
-    kc, kk = knob(68, 58, 6.2)
+    kc, kk = handakuten(71, 57, 3.8, 2.8)
     w, end = word('SYSTEM', 0, 0, 13)
     sx = 100 - end / 2
     sys_ = ['<g transform="translate(%.1f 128)" fill="none" stroke="#000" stroke-width="2.6" stroke-linejoin="miter" stroke-linecap="butt">%s</g>' % (sx, ''.join(w))]
-    shape = '<path d="M100 6 C152 5 194 46 194 99 C195 152 153 194 100 194 C47 195 6 153 6 100 C5 48 47 6 100 6Z"/>'
+    edge = wobble(6, 1.6)
+    shape = '<path d="M' + ' L'.join('%.1f %.1f' % (100 + (94 + edge(k / 120) - (1.8 if RNG.random() < 0.05 else 0)) * math.cos(k * math.pi / 60),
+                                                    100 + (94 + edge(k / 120)) * math.sin(k * math.pi / 60)) for k in range(120)) + 'Z"/>'
     ring = '<circle cx="100" cy="100" r="86" fill="none" stroke-width="2.2"/>'
     return ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" role="img" aria-label="ぴょこ System">'
             '<title>ぴょこ System</title>' + defs(stamped, 'R') +
@@ -181,8 +216,8 @@ def round_logo(stamped):
 
 def horizontal_logo(stamped, ink=SUMI):
     cut, keep = glyphs([(hi, 8, 6, 1.0), (yo_small, 96, 6, 0.86), (ko, 160, 6, 1.0)])
-    kc, kk = knob(92, 18, 8.5)
-    shape = '<path d="M14 3 C90 1 190 4 258 2 C266 2 271 7 271 15 C272 50 270 85 271 98 C271 106 266 110 258 110 C180 112 90 109 14 111 C6 111 2 106 2 98 C1 70 3 40 2 15 C2 7 6 3 14 3Z"/>'
+    kc, kk = handakuten(96, 16, 6.2, 4.6)
+    shape = painted_rect(3, 3, 271, 110, 12)
     w, end = word('SYSTEM', 300, 37, 38)
     word_svg = '<g fill="none" stroke="%s" stroke-width="5.4" stroke-linejoin="miter" stroke-linecap="butt">%s</g>' % (ink, ''.join(w))
     rule = '<path d="M300 92 L%.1f 92" stroke="%s" stroke-width="2.2"/>' % (end, VERMILION)
