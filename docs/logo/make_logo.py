@@ -7,6 +7,8 @@
 import math, os, random
 
 RNG = random.Random(54)          # the hand: the same each run
+MODE = 'brush'                   # 'mono': the same paths at an even width with round ends (explore.py's lettering)
+MONO = 1.0                       # its width, x the brush's
 
 def wobble(n_terms=3, scale=1.0):
     """a smooth irregular function of 0..1 (a few sines at random phases): the hand's unsteadiness"""
@@ -43,6 +45,7 @@ def profile(u, end, wob, taper=0.74):
 
 def stroke(pts, width, end='harai', wob=0.0, taper=0.74):
     """the outline of a brushed stroke, and its centre line with widths (for the dry-brush streaks)"""
+    if MODE == 'mono': return mono_stroke(pts, width * MONO)
     c = catmull(pts)
     L = [0.0]
     for a, b in zip(c, c[1:]): L.append(L[-1] + math.dist(a, b))
@@ -70,10 +73,30 @@ def stroke(pts, width, end='harai', wob=0.0, taper=0.74):
     d = 'M' + ' L'.join('%.1f %.1f' % p for p in pts_) + 'Z'
     return d, mid, end
 
+def mono_stroke(pts, width):
+    """an even stroke with round ends (no pressure, no hand)"""
+    c = catmull(pts)
+    left, right, mid = [], [], []
+    for i, p in enumerate(c):
+        a, b = c[max(0, i - 1)], c[min(len(c) - 1, i + 1)]
+        dx, dy = b[0] - a[0], b[1] - a[1]; dd = math.hypot(dx, dy) or 1.0
+        nx, ny = -dy / dd, dx / dd
+        left.append((p[0] + nx * width / 2, p[1] + ny * width / 2)); right.append((p[0] - nx * width / 2, p[1] - ny * width / 2))
+        mid.append((p, (nx, ny), width / 2, i / (len(c) - 1)))
+    def cap(i, forward):
+        p, n, w, u = mid[i]
+        tx, ty = n[1], -n[0]
+        if not forward: tx, ty, n = -tx, -ty, (-n[0], -n[1])
+        return [(p[0] + w * (math.cos(t) * n[0] + math.sin(t) * tx), p[1] + w * (math.cos(t) * n[1] + math.sin(t) * ty))
+                for t in [k * math.pi / 10 for k in range(1, 10)]]
+    pts_ = left + cap(len(mid) - 1, True) + right[::-1] + cap(0, False)
+    return 'M' + ' L'.join('%.1f %.1f' % q for q in pts_) + 'Z', mid, 'mono'
+
 def streaks(mid, end):
     """kasure: the bristles showing where the brush runs dry - through a flick to its end, and here and there where a
     long stroke moves fast (each a thin gap of its own width, along the stroke)"""
     out = []
+    if end == 'mono': return out
     length = sum(math.dist(a[0], b[0]) for a, b in zip(mid, mid[1:]))
     runs = []
     if end == 'harai':
@@ -201,11 +224,10 @@ def painted_rect(x0, y0, x1, y1, rad, rough=1.0):
     return '<path d="M' + ' L'.join('%.1f %.1f' % q for q in out) + 'Z"/>'
 
 def round_logo(stamped):
-    cut, keep = glyphs([(hi, 20, 50, 0.6), (yo_small, 70, 50, 0.6), (ko, 112, 50, 0.6)])
-    kc, kk = handakuten(71, 57, 3.8, 2.8)
-    w, end = word('SYSTEM', 0, 0, 13)
-    sx = 100 - end / 2
-    sys_ = ['<g transform="translate(%.1f 128)" fill="none" stroke="#000" stroke-width="2.6" stroke-linejoin="miter" stroke-linecap="butt">%s</g>' % (sx, ''.join(w))]
+    cut, keep = glyphs([(hi, 20, 42, 0.6), (yo_small, 70, 42, 0.6), (ko, 112, 42, 0.6),
+                        (shi, 40, 116, 0.34), (su, 70, 116, 0.34), (te, 100, 116, 0.34), (mu, 130, 116, 0.34)])
+    kc, kk = handakuten(71, 49, 3.8, 2.8)
+    sys_ = []
     edge = wobble(6, 1.6)
     shape = '<path d="M' + ' L'.join('%.1f %.1f' % (100 + (94 + edge(k / 120) - (1.8 if RNG.random() < 0.05 else 0)) * math.cos(k * math.pi / 60),
                                                     100 + (94 + edge(k / 120)) * math.sin(k * math.pi / 60)) for k in range(120)) + 'Z"/>'
@@ -214,22 +236,20 @@ def round_logo(stamped):
             '<title>ぴょこ System</title>' + defs(stamped, 'R') +
             seal(shape, cut + kc + [ring.replace('fill="none"', 'fill="none" stroke="#000"')] + sys_, keep + kk, 'R', stamped) + '</svg>')
 
-def horizontal_logo(stamped, ink=SUMI):
-    cut, keep = glyphs([(hi, 8, 6, 1.0), (yo_small, 96, 6, 0.86), (ko, 160, 6, 1.0)])
+def horizontal_logo(stamped):
+    """ぴょこ, a carved divider, システム: all in the seal"""
+    cut, keep = glyphs([(hi, 8, 6, 1.0), (yo_small, 96, 6, 0.86), (ko, 160, 6, 1.0),
+                        (shi, 284, 28, 0.56), (su, 340, 28, 0.56), (te, 396, 28, 0.56), (mu, 452, 28, 0.56)])
     kc, kk = handakuten(96, 16, 6.2, 4.6)
-    shape = painted_rect(3, 3, 271, 110, 12)
-    w, end = word('SYSTEM', 300, 37, 38)
-    word_svg = '<g fill="none" stroke="%s" stroke-width="5.4" stroke-linejoin="miter" stroke-linecap="butt">%s</g>' % (ink, ''.join(w))
-    rule = '<path d="M300 92 L%.1f 92" stroke="%s" stroke-width="2.2"/>' % (end, VERMILION)
-    return ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 %d 114" role="img" aria-label="ぴょこ System">' % (int(end) + 8) +
-            '<title>ぴょこ System</title>' + defs(stamped, 'H') + seal(shape, cut + kc, keep + kk, 'H', stamped) + word_svg + rule + '</svg>')
+    rule = '<path d="M272 22 C271 50 273 70 272 92" fill="none" stroke="#000" stroke-width="1.8"/>'
+    shape = painted_rect(3, 3, 519, 110, 12)
+    return ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 522 114" role="img" aria-label="ぴょこシステム">'
+            '<title>ぴょこシステム</title>' + defs(stamped, 'H') + seal(shape, cut + kc + [rule], keep + kk, 'H', stamped) + '</svg>')
 
-here = os.path.dirname(os.path.abspath(__file__))
-for name, fn in (('round', round_logo), ('horizontal', horizontal_logo), ('vertical', vertical_logo)):
-    for stamped, suffix in ((True, ''), (False, '-flat')):
-        with open(os.path.join(here, 'pyoko-system-%s%s.svg' % (name, suffix)), 'w') as f:
-            f.write(fn(stamped))
-for stamped, suffix in ((True, ''), (False, '-flat')):        # on dark grounds: SYSTEM in paper
-    with open(os.path.join(here, 'pyoko-system-horizontal-dark%s.svg' % suffix), 'w') as f:
-        f.write(horizontal_logo(stamped, PAPER))
-print('written to', here)
+if __name__ == '__main__':
+    here = os.path.dirname(os.path.abspath(__file__))
+    for name, fn in (('round', round_logo), ('horizontal', horizontal_logo), ('vertical', vertical_logo)):
+        for stamped, suffix in ((True, ''), (False, '-flat')):
+            with open(os.path.join(here, 'pyoko-system-%s%s.svg' % (name, suffix)), 'w') as f:
+                f.write(fn(stamped))
+    print('written to', here)

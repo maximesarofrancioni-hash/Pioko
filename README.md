@@ -372,9 +372,12 @@ Every scene saved and loaded again renders the same, sample for sample, except f
 flick, a stop where the ink pools a little, or a hook), its two edges and its path wavering as a hand does, the
 bristles showing through where the brush runs dry; the handakuten a small ring painted in one movement. The kana are
 carved out of a vermilion seal whose own edge is painted. The vertical seal holds ぴょこ and システム in two columns,
-read right to left as on a hanko (`pyoko-system-vertical`); round and horizontal versions too, each stamped (an inked
-edge and grain, by SVG filters) and flat (clean vector, for print, silkscreen and the front plate); `-dark` has
-SYSTEM in paper for dark grounds. `make_logo.py` draws them all (`python3 docs/logo/make_logo.py`); `preview.png` and `preview-vertical.png` show them.
+read right to left as on a hanko (`pyoko-system-vertical`); the round seal has ぴょこ over システム, the horizontal one
+ぴょこ | システム. Each is stamped (an inked edge and grain, by SVG filters) and flat (clean vector, for print,
+silkscreen and the front plate). `explore/` tries other directions after Japanese product graphics of the 70s (brown
+rounded kana over warm stripes; a sunburst badge), 80s (slanted sunset-gradient kana cut by stripes on navy; a city-pop
+sliced sun over the sea) and 90s (a riso-printed sticker, pink over an offset blue; an LCD dot matrix), with the same
+kana paths drawn monoline (`explore.py`, `explore/preview.png`). `make_logo.py` draws them all (`python3 docs/logo/make_logo.py`); `preview.png` and `preview-vertical.png` show them.
 
 ## License
 
