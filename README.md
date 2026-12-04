@@ -370,9 +370,10 @@ Every scene saved and loaded again renders the same, sample for sample, except f
 
 `docs/logo/`: ぴょこ System - the kana brushed (each stroke a centre line with a brush's pressure: a pressed entry,
 then a flick, a stop or a hook, dry-brush streaks in the flicks) and carved out of a vermilion seal, the handakuten a
-knob with the plate encoders' LED ticks. Round and horizontal versions, each stamped (an inked edge and grain, by SVG
+knob with the plate encoders' LED ticks. The vertical seal holds ぴょこ and システム in two columns, read right to left
+as on a hanko (`pyoko-system-vertical`); round and horizontal versions too, each stamped (an inked edge and grain, by SVG
 filters) and flat (clean vector, for print, silkscreen and the front plate); `-dark` has SYSTEM in paper for dark
-grounds. `make_logo.py` draws them all (`python3 docs/logo/make_logo.py`); `preview.png` shows them.
+grounds. `make_logo.py` draws them all (`python3 docs/logo/make_logo.py`); `preview.png` and `preview-vertical.png` show them.
 
 ## License
 

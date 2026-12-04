@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 # make_logo.py - draws the ぴょこ System logo: the kana ぴょこ brushed (each stroke a centre line with a brush's
 # pressure: a pressed entry, then a flick (harai), a stop (tome) or a hook (hane)), carved out of a vermilion seal;
-# the handakuten is a knob, its pointer and LED ticks as on the plate's encoders. Writes the round and horizontal
-# versions, each stamped (an inked edge, dry-brush streaks) and flat (clean vector, for print and the front plate).
-#   python3 docs/logo/make_logo.py  ->  docs/logo/pyoko-system-{round,horizontal}{,-flat}.svg
+# the handakuten is a knob, its pointer and LED ticks as on the plate's encoders. Writes the vertical seal (ぴょこ and
+# システム in two columns), the round and horizontal versions, each stamped (an inked edge, dry-brush streaks) and flat (clean vector, for print and the front plate).
+#   python3 docs/logo/make_logo.py  ->  docs/logo/pyoko-system-{vertical,round,horizontal}{,-flat}.svg
 import math, os
 
 VERMILION, SUMI, PAPER = '#E0412E', '#1F1D1B', '#F6F1E7'
@@ -79,6 +79,22 @@ def ko():           # こ: the upper stroke with its hook back down-left, the lo
     return [stroke([(27, 31), (45, 28.5), (61, 27.5), (70, 29.5), (66, 36)], 10.0, 'hane', 0.7),
             stroke([(25, 57), (25, 68), (32, 77), (48, 80), (66, 78), (83, 72)], 10.5, 'harai', 1.6)]
 
+# ---- システム, brushed as the kana
+def shi():          # シ: two dots, then the long stroke rising from the lower left
+    return [stroke([(21, 21), (27, 25), (33, 31)], 9.5, 'tome', 0.2),
+            stroke([(16, 43), (23, 47), (30, 53)], 9.5, 'tome', 1.0),
+            stroke([(22, 84), (36, 76), (52, 62), (66, 46), (82, 26)], 10.5, 'harai', 1.7, 0.7)]
+def su():           # ス: across, then down to the left; the short stroke out to the right
+    return [stroke([(22, 24), (45, 22), (68, 21), (66, 30), (56, 47), (42, 64), (24, 82)], 10.5, 'harai', 0.5, 0.78),
+            stroke([(52, 56), (63, 64), (74, 73), (82, 80)], 10.0, 'tome', 1.3)]
+def te():           # テ: two bars, then the stroke down to the left
+    return [stroke([(30, 19), (48, 17.5), (67, 17)], 9.5, 'tome', 0.4),
+            stroke([(18, 41), (48, 39), (82, 38)], 10.0, 'tome', 1.2),
+            stroke([(50, 41), (50, 55), (45, 68), (36, 78), (25, 86)], 10.5, 'harai', 2.1, 0.7)]
+def mu():           # ム: down to the left and along the bottom; the short stroke at the right
+    return [stroke([(48, 17), (42, 34), (34, 52), (25, 70), (21, 79), (38, 78), (58, 76), (77, 73)], 10.5, 'tome', 0.9),
+            stroke([(63, 55), (71, 64), (78, 73), (83, 81)], 10.0, 'tome', 1.8)]
+
 def knob(cx, cy, r):
     """the handakuten: a knob - its body and skirt carved out, its pointer left in ink, seven LED ticks round it"""
     cut = ['<circle cx="%.1f" cy="%.1f" r="%.1f"/>' % (cx, cy, r)]
@@ -139,6 +155,18 @@ def seal(shape, cuts, keeps, uid, stamped):
     f = ' filter="url(#ink%s)"' % uid if stamped else ''
     return m + '<g%s><g mask="url(#carve%s)" fill="%s">%s</g></g>' % (f, uid, VERMILION, shape)
 
+def vertical_logo(stamped):
+    """the seal standing: ぴょこ down the right column, システム down the left, read right to left"""
+    big, small = 0.95, 0.6
+    cut, keep = glyphs([(hi, 112, 10, big), (yo_small, 122, 70, 0.9), (ko, 112, 162, big),
+                        (shi, 20, 22, small), (su, 20, 84, small), (te, 20, 146, small), (mu, 20, 208, small)])
+    kc, kk = knob(195, 22, 8.2)
+    shape = ('<path d="M14 3 C70 1 150 4 206 2 C214 2 219 7 219 15 C221 100 218 190 219 262 C219 270 214 275 206 275 '
+             'C150 277 70 274 14 276 C6 276 2 271 2 263 C1 190 3 90 2 15 C2 7 6 3 14 3Z"/>')
+    rule = '<path d="M98 26 C97 110 99 190 98 250" fill="none" stroke="#000" stroke-width="1.6"/>'   # between the columns
+    return ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 222 279" role="img" aria-label="ぴょこシステム">'
+            '<title>ぴょこシステム</title>' + defs(stamped, 'V') + seal(shape, cut + kc + [rule], keep + kk, 'V', stamped) + '</svg>')
+
 def round_logo(stamped):
     cut, keep = glyphs([(hi, 20, 50, 0.6), (yo_small, 70, 50, 0.6), (ko, 112, 50, 0.6)])
     kc, kk = knob(68, 58, 6.2)
@@ -162,7 +190,7 @@ def horizontal_logo(stamped, ink=SUMI):
             '<title>ぴょこ System</title>' + defs(stamped, 'H') + seal(shape, cut + kc, keep + kk, 'H', stamped) + word_svg + rule + '</svg>')
 
 here = os.path.dirname(os.path.abspath(__file__))
-for name, fn in (('round', round_logo), ('horizontal', horizontal_logo)):
+for name, fn in (('round', round_logo), ('horizontal', horizontal_logo), ('vertical', vertical_logo)):
     for stamped, suffix in ((True, ''), (False, '-flat')):
         with open(os.path.join(here, 'pyoko-system-%s%s.svg' % (name, suffix)), 'w') as f:
             f.write(fn(stamped))
